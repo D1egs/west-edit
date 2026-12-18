@@ -97,3 +97,9 @@ h1, h2, .font-display { font-family: var(--font-display); letter-spacing: -0.015
 @keyframes enter-left { from { opacity: 0; transform: translateX(-16px); } to { opacity: 1; transform: none; } }
 @keyframes enter-right { from { opacity: 0; transform: translateX(16px); } to { opacity: 1; transform: none; } }
 @keyframes enter-up { from { opacity: 0; transform: translateY(14px) scale(.99); } to { opacity: 1; transform: none; } }
+
+/* Menus and dropdowns scale in from where they were opened */
+.menu-pop { animation: menu-pop 160ms var(--ease-out) both; }
+@keyframes menu-pop { from { opacity: 0; transform: scale(.94) translateY(-4px); } to { opacity: 1; transform: none; } }
+.reduce-motion .menu-pop { animation: none; }
+@media (prefers-reduced-motion: reduce) { .menu-pop { animation: none; } }

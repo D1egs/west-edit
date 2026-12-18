@@ -80,6 +80,7 @@ export function applyAdjustments() {
   const l = activeLayer();
   if (!l || isIdentity(s.adjust)) return;
   pushHistory('Adjustments', [l.id]);
+  delete l.text;
   const { width: w, height: h } = l.canvas;
   const img = l.ctx.getImageData(0, 0, w, h);
   processPixels(img.data, w, h, s.adjust, doc.selection, 1);

@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { loadConfig, saveConfig, resolveModel, streamChat, type AIConfig, type ChatMessage } from './openrouter';
+import { loadConfig, saveConfig, resolveModel, streamChat, canGenerate, type AIConfig, type ChatMessage } from './provider';
 import { TOOL_DEFS, runTool, type ImageHit } from './tools';
 import { doc } from '../engine/doc';
 
@@ -51,7 +51,7 @@ export async function send(text: string, images: string[] = [], withCanvas = fal
   if (st.busy || (!text.trim() && !images.length)) return;
   const imgs = [...images];
   if (withCanvas && doc.width) {
-    const shot = (await runTool('view_canvas', {}, '', new AbortController().signal)).image;
+    const shot = (await runTool('view_canvas', {}, null, new AbortController().signal)).image;
     if (shot) imgs.unshift(shot);
   }
   useChat.setState({ busy: true, turns: [...st.turns, { id: uid(), role: 'user', text, images: imgs }, { id: uid(), role: 'assistant', parts: [] }] });
@@ -62,11 +62,19 @@ export async function send(text: string, images: string[] = [], withCanvas = fal
   const signal = abort.signal;
   try {
     const model = await resolveModel(st.cfg);
+    if (!model.vision) { // text-only model: describe attached pictures instead of sending them
+      const last = api[api.length - 1];
+      if (last.role === 'user' && Array.isArray(last.content)) {
+        const n = last.content.filter((x: any) => x.type === 'image_url').length;
+        last.content = `${last.content.find((x: any) => x.type === 'text')?.text ?? ''}\n\n(${n} picture${n > 1 ? 's' : ''} attached, but this model cannot see images.)`;
+      }
+    }
+    const tools = canGenerate(st.cfg) ? TOOL_DEFS : TOOL_DEFS.filter((t) => t.function.name !== 'generate_image');
     useChat.setState({ modelName: model.name });
     patchLast((t) => ({ ...t, model: model.name }));
     for (let step = 0; step < 12; step++) {
       let started = false;
-      const { text: out, calls } = await streamChat(useChat.getState().cfg, model.id, api, TOOL_DEFS, {
+      const { text: out, calls } = await streamChat(useChat.getState().cfg, model.id, api, tools, {
         onText: (d) => patchLast((t) => {
           const parts = [...(t.parts ?? [])];
           const last = parts[parts.length - 1];
@@ -86,7 +94,7 @@ export async function send(text: string, images: string[] = [], withCanvas = fal
           ...t, parts: (t.parts ?? []).map((x) => (x.kind === 'tool' && x.id === c.id ? { ...x, ...p } : x)),
         }));
         try {
-          const r = await runTool(c.function.name, args, st.cfg.key, signal);
+          const r = await runTool(c.function.name, args, st.cfg, signal);
           setPart({ status: 'done', result: r.text, hits: r.hits, preview: r.preview });
           api.push({ role: 'tool', tool_call_id: c.id, content: r.text });
           if (r.image) seen.push(r.image);

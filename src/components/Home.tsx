@@ -1,6 +1,7 @@
+import { useEditor } from '../store';
 import { useEffect, useMemo, useState } from 'react';
 import {
-  Plus, Upload, Home, LayoutGrid, Folder, FolderPlus, Search, MoreVertical, Pencil, Copy, Trash2, FolderInput,
+  Plus, Upload, Home, Clapperboard, ImagePlay, LayoutGrid, Folder, FolderPlus, Search, MoreVertical, Pencil, Copy, Trash2, FolderInput,
   ArrowDownUp, History, X, ImageIcon, ChevronRight, Settings,
 } from 'lucide-react';
 import Logo from './Logo';
@@ -12,6 +13,7 @@ import {
 } from '../engine/projects';
 import { pickFiles } from '../engine/io';
 import { openDialog } from '../engine/commands';
+import { Select } from './Menu';
 
 type Section = { kind: 'recent' } | { kind: 'all' } | { kind: 'folder'; name: string };
 type Sort = 'updated' | 'name' | 'created' | 'size';
@@ -72,8 +74,15 @@ export default function HomeScreen() {
 
   const nav = (active: boolean) => `flex h-9 w-full items-center gap-3 rounded-lg px-3 text-left text-[13px] transition-colors ${active ? 'bg-panel-3 text-fg' : 'text-dim hover:bg-panel-2 hover:text-fg'}`;
 
+  const openMotion = async (gif: boolean) => {
+    const { startProject } = await import('../video/store');
+    startProject(gif);
+    useEditor.getState().set({ view: 'video' });
+  };
   const quick = [
-    { icon: Plus, title: 'New project', sub: 'Blank canvas, any size', run: () => setNewOpen(true) },
+    { icon: Plus, title: 'New image', sub: 'Blank canvas, any size', run: () => setNewOpen(true) },
+    { icon: ImagePlay, title: 'New GIF', sub: 'Frames, titles, loop, export GIF', run: () => openMotion(true) },
+    { icon: Clapperboard, title: 'New video', sub: 'Timeline, titles, sound, MP4', run: () => openMotion(false) },
     { icon: Upload, title: 'Open images', sub: 'PNG, JPG, WebP, .wedit', run: async () => doImport(await pickFiles()) },
     ...(recovery ? [{ icon: History, title: 'Continue editing', sub: `${lastTabs.length} document${lastTabs.length > 1 ? 's' : ''} from last session`, run: async () => { for (const id of lastTabs) await openProject(id); } }] : []),
   ];
@@ -127,13 +136,11 @@ export default function HomeScreen() {
             <Search className="h-4 w-4 text-faint" strokeWidth={1.75} />
             <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search projects" className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-faint" />
           </div>
-          <label className="flex h-9 items-center gap-2 rounded-lg border border-line-2 bg-panel px-3 text-dim">
+          <div className="flex items-center gap-2 text-dim">
             <ArrowDownUp className="h-4 w-4" strokeWidth={1.75} />
-            <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} className="bg-transparent text-[13px] text-fg outline-none">
-              <option value="updated">Last edited</option><option value="created">Date created</option>
-              <option value="name">Name</option><option value="size">Dimensions</option>
-            </select>
-          </label>
+            <Select<Sort> value={sort} onChange={setSort} className="h-9 w-[150px] text-[13px]" title="Sort projects"
+              options={[{ value: 'updated', label: 'Last edited' }, { value: 'created', label: 'Date created' }, { value: 'name', label: 'Name' }, { value: 'size', label: 'Dimensions' }]} />
+          </div>
         </header>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-10 pb-10 pt-4">

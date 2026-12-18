@@ -1,3 +1,4 @@
+import LibraryPanel from './LibraryPanel';
 import { useMemo, useState } from 'react';
 import { Search, Plus, Folder, ChevronLeft } from 'lucide-react';
 import { useWorkspace, openProject, importFiles, projectImage } from '../engine/projects';
@@ -9,7 +10,7 @@ import { pickFiles, placeImage } from '../engine/io';
  */
 export default function AssetsPanel() {
   const { projects, folders, active } = useWorkspace();
-  const [tab, setTab] = useState<'images' | 'projects' | 'folders'>('images');
+  const [tab, setTab] = useState<'images' | 'projects' | 'folders' | 'library'>('images');
   const [q, setQ] = useState('');
   const [folder, setFolder] = useState<string | null>(null);
 
@@ -28,11 +29,13 @@ export default function AssetsPanel() {
         <span className="font-medium">Assets</span>
         <button title="Import images" onClick={async () => importFiles(await pickFiles(), folder)} className="grid h-7 w-7 place-items-center rounded-md text-dim hover:bg-panel-2 hover:text-fg"><Plus className="h-4 w-4" /></button>
       </div>
-      <div className="flex gap-4 border-b border-line px-3.5">
+      <div className="flex gap-3 border-b border-line px-3.5">
         <button className={tabCls(tab === 'images')} onClick={() => setTab('images')}>Images</button>
         <button className={tabCls(tab === 'projects')} onClick={() => setTab('projects')}>Projects</button>
         <button className={tabCls(tab === 'folders')} onClick={() => { setTab('folders'); setFolder(null); }}>Folders</button>
+        <button className={tabCls(tab === 'library')} onClick={() => setTab('library')}>Library</button>
       </div>
+      {tab === 'library' ? <div className="flex min-h-0 flex-1 flex-col pt-2.5"><LibraryPanel /></div> : (<>
       <div className="p-2.5">
         <div className="flex h-8 items-center gap-2 rounded-md border border-line-2 bg-bg px-2.5 focus-within:border-accent">
           <Search className="h-3.5 w-3.5 text-faint" />
@@ -66,6 +69,7 @@ export default function AssetsPanel() {
         </div>
         {list.length === 0 && tab !== 'folders' && <div className="px-1 py-2 text-faint">{q ? 'No matches' : 'Nothing here yet'}</div>}
       </div>
+      </>)}
     </div>
   );
 }

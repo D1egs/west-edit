@@ -221,6 +221,7 @@ export function clearSelected() {
   const l = activeLayer();
   if (!l) return;
   pushHistory('Clear', [l.id]);
+  delete l.text;
   const mc = selectionCanvas();
   l.ctx.globalCompositeOperation = 'destination-out';
   if (mc) l.ctx.drawImage(mc, 0, 0); else l.ctx.fillRect(0, 0, doc.width, doc.height);
@@ -232,6 +233,7 @@ export function fillSelected(color: string) {
   const l = activeLayer();
   if (!l) return;
   pushHistory('Fill', [l.id]);
+  delete l.text;
   const tmp = makeCanvas(doc.width, doc.height), t = tmp.getContext('2d')!;
   t.fillStyle = color; t.fillRect(0, 0, doc.width, doc.height);
   const mc = selectionCanvas();

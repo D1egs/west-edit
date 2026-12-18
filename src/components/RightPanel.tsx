@@ -6,6 +6,7 @@ import {
 import { useEditor, DEFAULT_ADJUST, isIdentity, BUILTIN_PRESETS, type AdjustParams, type LiquifyMode, type SelMode, type BrushPreset } from '../store';
 import { PromptDialog } from './Home';
 import FaceOptions from './FaceOptions';
+import { TextOptions } from './TextTools';
 import {
   doc, BLENDS, addLayer, deleteLayer, duplicateLayer, mergeDown, moveLayer, setLayerProps, setActive, pushHistory, markDirty,
   historyLabels, undo, type Blend,
@@ -18,6 +19,8 @@ import * as sel from '../engine/selection';
 import { TOOLS } from './Toolbar';
 import ColorPanel from './ColorPanel';
 import { Slider, Segmented, Btn, IconBtn } from './ui';
+import { Select, useMenu } from './Menu';
+import { objectMenu } from './objectMenu';
 
 // ---------------------------------------------------------------- collapsible panel shell
 
@@ -185,6 +188,7 @@ function Properties() {
     case 'brush': case 'eraser':
       return <Group><Presets /><BrushControls />{doc.selection && <Hint>Painting is limited to the selection.</Hint>}</Group>;
     case 'face': return <FaceOptions />;
+    case 'text': return <TextOptions />;
     case 'smudge': case 'blur': case 'sharpen': case 'dodge': case 'burn': case 'sponge':
       return <Group><BrushControls />{doc.selection && <Hint>Painting is limited to the selection.</Hint>}</Group>;
     case 'crop':
@@ -324,6 +328,7 @@ function CurveEditor({ points, onChange }: { points: [number, number][]; onChang
 function Layers() {
   useEditor((s) => s.rev);
   const [drag, setDrag] = useState<number | null>(null);
+  const blendBase = useRef<Blend | null>(null);
   const opacityStart = useRef(false);
   const active = doc.layers.find((l) => l.id === doc.activeId);
   const rows = doc.layers.map((l, i) => ({ l, i })).reverse();
@@ -334,10 +339,12 @@ function Layers() {
           <Slider label="Opacity" value={Math.round(active.opacity * 100)} min={0} max={100} unit="%"
             onChange={(v) => { if (!opacityStart.current) { pushHistory('Layer opacity'); opacityStart.current = true; } setLayerProps(active.id, { opacity: v / 100 }, false); }}
             onCommit={() => { opacityStart.current = false; }} />
-          <select value={active.blend} onChange={(e) => setLayerProps(active.id, { blend: e.target.value as Blend })}
-            className="h-7 rounded-md border border-line-2 bg-bg px-1.5 text-[11px] outline-none">
-            {BLENDS.map((b) => <option key={b.value} value={b.value}>{b.label}</option>)}
-          </select>
+          <Select<Blend> value={active.blend} options={BLENDS} title="Blend mode"
+            onChange={(v) => { blendBase.current = null; setLayerProps(active.id, { blend: v }); }}
+            preview={(v) => { // hovering a mode previews it on the canvas, like Photoshop
+              if (v) { if (blendBase.current === null) blendBase.current = active.blend; setLayerProps(active.id, { blend: v }, false); }
+              else if (blendBase.current !== null) { setLayerProps(active.id, { blend: blendBase.current }, false); blendBase.current = null; }
+            }} />
         </div>
       )}
       <div className="min-h-[96px] flex-1 overflow-y-auto px-2 pb-1">
@@ -345,6 +352,7 @@ function Layers() {
           <div key={l.id} draggable onDragStart={() => setDrag(i)} onDragEnd={() => setDrag(null)}
             onDragOver={(e) => e.preventDefault()} onDrop={() => { if (drag !== null) moveLayer(drag, i); setDrag(null); }}
             onClick={() => setActive(l.id)}
+            onContextMenu={(e) => { e.preventDefault(); setActive(l.id); useMenu.getState().open(e.clientX, e.clientY, objectMenu(l)); }}
             className={`group mb-0.5 flex h-11 items-center gap-2.5 rounded-md px-2 transition-colors ${l.id === doc.activeId ? 'bg-accent-soft' : 'hover:bg-panel-2'} ${drag === i ? 'opacity-40' : ''}`}>
             <button onClick={(e) => { e.stopPropagation(); setLayerProps(l.id, { visible: !l.visible }); }} className="text-dim hover:text-fg" title={l.visible ? 'Hide' : 'Show'}>
               {l.visible ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5 text-faint" />}

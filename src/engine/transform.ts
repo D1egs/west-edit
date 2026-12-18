@@ -1,5 +1,7 @@
 import { doc, pushHistory, changed, makeCanvas, activeLayer, type Layer } from './doc';
 import type { Rect } from '../store';
+import type { Xform } from './objects';
+import { renderText } from './text';
 
 /** Redraw a layer through a transform into a new canvas of size w×h. */
 function redraw(l: Layer, w: number, h: number, draw: (c: CanvasRenderingContext2D, src: HTMLCanvasElement) => void) {
@@ -17,6 +19,7 @@ const byId = (id: string) => doc.layers.find((l) => l.id === id);
 export function translateLayer(id: string, dx: number, dy: number) {
   const l = byId(id); if (!l) return;
   pushHistory('Move', [id]);
+  if (l.text) { l.text = { ...l.text, x: l.text.x + dx, y: l.text.y + dy }; renderText(l); changed(); return; } // stays editable
   redraw(l, l.canvas.width, l.canvas.height, (c, s) => c.drawImage(s, dx, dy));
   changed();
 }
@@ -76,3 +79,20 @@ export function transformLayer(angleDeg: number, scalePct: number) {
   changed();
 }
 
+
+/** Commit an on-canvas move / scale / rotate of one object. */
+export function transformObject(m: Xform) {
+  const l = byId(m.layerId); if (!l) return;
+  pushHistory(m.angle ? 'Rotate' : 'Scale', [l.id]);
+  if (l.text && !m.angle) { // scaling text keeps it editable: bigger type, moved about the centre
+    const t = l.text;
+    l.text = { ...t, size: t.size * m.scale, stroke: t.stroke * m.scale, tracking: t.tracking * m.scale, x: m.cx + m.dx + (t.x - m.cx) * m.scale, y: m.cy + m.dy + (t.y - m.cy) * m.scale };
+    renderText(l); changed(); return;
+  }
+  delete l.text;
+  redraw(l, l.canvas.width, l.canvas.height, (c, s) => {
+    c.translate(m.cx + m.dx, m.cy + m.dy); c.rotate(m.angle); c.scale(m.scale, m.scale); c.translate(-m.cx, -m.cy);
+    c.drawImage(s, 0, 0);
+  });
+  changed();
+}

@@ -2,9 +2,12 @@ import { useUI, ui } from '../uiState';
 export { useUI } from '../uiState';
 export type { DialogKind } from '../uiState';
 import type { DialogKind } from '../uiState';
-import { doc, undo, redo, addLayer, duplicateLayer, deleteLayer, mergeDown, markDirty, composite, createLayer, pushHistory, changed } from './doc';
+import { doc, undo, redo, addLayer, duplicateLayer, deleteLayer, mergeDown, markDirty, composite, createLayer, pushHistory, changed, moveLayer, activeLayer } from './doc';
+import { contentBounds } from './objects';
+import { FX } from './fxList';
+import * as fx from './fx';
 import { setZoom, fitView, view, requestRender } from './view';
-import { flip, rotateCanvas } from './transform';
+import { flip, rotateCanvas, transformObject } from './transform';
 import { applyAdjustments } from './adjust';
 import * as sel from './selection';
 import { closePolygon, cancelSelectGesture, polygonOpen } from './selectTools';
@@ -67,8 +70,8 @@ def({ id: 'file.close', label: 'Close document', keys: 'Ctrl+W', run: () => { co
 def({ id: 'file.home', label: 'Go to workspace', run: goHome });
 
 // Edit
-def({ id: 'edit.undo', label: 'Undo', keys: 'Ctrl+Z', run: undo, enabled: () => useEditor.getState().canUndo });
-def({ id: 'edit.redo', label: 'Redo', keys: 'Ctrl+Shift+Z', run: redo, enabled: () => useEditor.getState().canRedo });
+def({ id: 'edit.undo', label: 'Undo', keys: 'Ctrl+Z', run: () => { const done = fx.rewind(1); undo(); done(); }, enabled: () => useEditor.getState().canUndo });
+def({ id: 'edit.redo', label: 'Redo', keys: 'Ctrl+Shift+Z', run: () => { const done = fx.rewind(-1); redo(); done(); }, enabled: () => useEditor.getState().canRedo });
 def({ id: 'edit.clear', label: 'Clear', keys: 'Delete', run: sel.clearSelected, enabled: hasDoc });
 def({ id: 'edit.fill', label: 'Fill with foreground', keys: 'Alt+Backspace', run: () => sel.fillSelected(useEditor.getState().color), enabled: hasDoc });
 def({ id: 'edit.copyLayer', label: 'Layer via copy', keys: 'Ctrl+J', run: () => (hasSel() ? sel.layerVia(false) : duplicateLayer()), enabled: hasDoc });
@@ -97,9 +100,9 @@ def({ id: 'image.flatten', label: 'Flatten image', run: () => {
 }, enabled: hasDoc });
 
 // Layer
-def({ id: 'layer.new', label: 'New layer', keys: 'Ctrl+Shift+N', run: addLayer, enabled: hasDoc });
-def({ id: 'layer.duplicate', label: 'Duplicate layer', run: () => duplicateLayer(), enabled: hasDoc });
-def({ id: 'layer.delete', label: 'Delete layer', run: () => deleteLayer(), enabled: () => doc.layers.length > 1 });
+def({ id: 'layer.new', label: 'New layer', keys: 'Ctrl+Shift+N', run: () => { addLayer(); fx.dropIn(); }, enabled: hasDoc });
+def({ id: 'layer.duplicate', label: 'Duplicate layer', run: () => { duplicateLayer(); fx.dropIn(); }, enabled: hasDoc });
+def({ id: 'layer.delete', label: 'Delete layer', run: () => { crumpleActive(); deleteLayer(); }, enabled: () => doc.layers.length > 1 });
 def({ id: 'layer.mergeDown', label: 'Merge down', keys: 'Ctrl+E', run: () => mergeDown(), enabled: () => doc.layers.length > 1 });
 def({ id: 'layer.flipH', label: 'Flip layer horizontal', run: () => flip('h', 'layer'), enabled: hasDoc });
 def({ id: 'layer.flipV', label: 'Flip layer vertical', run: () => flip('v', 'layer'), enabled: hasDoc });
@@ -123,6 +126,8 @@ def({ id: 'filter.skin', label: 'Skin smoothing…', run: () => adjustTo({ skin:
 def({ id: 'filter.vignette', label: 'Vignette…', run: () => adjustTo({ vignette: -40 }), enabled: hasDoc });
 def({ id: 'filter.grain', label: 'Film grain…', run: () => adjustTo({ grain: 25 }), enabled: hasDoc });
 def({ id: 'filter.gradientMap', label: 'Gradient map…', run: () => adjustTo({ gradientMap: 100 }), enabled: hasDoc });
+def({ id: 'filter.gallery', label: 'Filter gallery…', keys: 'Ctrl+Shift+F', run: () => openDialog({ fx: 0 }), enabled: hasDoc });
+for (const f of FX) def({ id: `filter.fx${f.id}`, label: `${f.name}${f.params.length ? '…' : ''}`, run: () => openDialog({ fx: f.id }), enabled: hasDoc });
 def({ id: 'filter.liquify', label: 'Liquify', keys: 'Y', run: () => useEditor.getState().setTool('liquify'), enabled: hasDoc });
 
 // View
@@ -151,12 +156,50 @@ export const MENUS: { name: string; items: (string | '-')[]; checked?: Record<st
   { name: 'Image', items: ['image.adjust', 'image.desaturate', '-', 'image.resize', 'image.crop', 'image.cropToSel', '-', 'image.rotCW', 'image.rotCCW', 'image.rot180', 'image.flipH', 'image.flipV', '-', 'image.flatten'] },
   { name: 'Layer', items: ['layer.new', 'layer.duplicate', 'layer.delete', '-', 'layer.mergeDown', '-', 'layer.flipH', 'layer.flipV', 'layer.transform'] },
   { name: 'Select', items: ['select.all', 'select.none', 'select.invert', '-', 'select.colorRange', 'select.similar', '-', 'select.feather', 'select.expand', 'select.contract', 'select.smooth'] },
-  { name: 'Filter', items: ['filter.blur', 'filter.sharpen', 'filter.skin', '-', 'filter.vignette', 'filter.grain', 'filter.gradientMap', '-', 'filter.liquify'] },
+  { name: 'Filter', items: ['filter.gallery', '-', 'filter.blur', 'filter.sharpen', 'filter.skin', '-', 'filter.vignette', 'filter.grain', 'filter.gradientMap', '-', ...FX.map((f) => `filter.fx${f.id}`), '-', 'filter.liquify'] },
   { name: 'View', items: ['view.zoomIn', 'view.zoomOut', 'view.fit', 'view.actual', '-', 'view.before', '-', 'view.rulers', 'view.grid', 'view.snap', 'view.clearGuides'],
     checked: { 'view.rulers': () => ui().showRulers, 'view.grid': () => ui().showGrid, 'view.snap': () => ui().snap } },
   { name: 'Window', items: ['window.ai', 'window.assets', 'window.right'], checked: { 'window.ai': () => ui().panels.ai, 'window.assets': () => ui().panels.assets, 'window.right': () => ui().panels.right } },
   { name: 'Help', items: ['help.shortcuts', 'help.about'] },
 ];
+
+// Objects (used by the canvas right-click menu and the Layer menu)
+const idx = () => doc.layers.findIndex((l) => l.id === doc.activeId);
+const objCenter = () => { const l = activeLayer(); const b = l && contentBounds(l); return b ? { cx: b.x + b.w / 2, cy: b.y + b.h / 2, b } : null; };
+def({ id: 'layer.forward', label: 'Bring forward', keys: 'Ctrl+]', run: () => moveLayer(idx(), idx() + 1), enabled: () => idx() < doc.layers.length - 1 });
+def({ id: 'layer.backward', label: 'Send backward', keys: 'Ctrl+[', run: () => moveLayer(idx(), idx() - 1), enabled: () => idx() > 0 });
+def({ id: 'layer.front', label: 'Bring to front', keys: 'Ctrl+Shift+]', run: () => moveLayer(idx(), doc.layers.length - 1), enabled: () => idx() < doc.layers.length - 1 });
+def({ id: 'layer.back', label: 'Send to back', keys: 'Ctrl+Shift+[', run: () => moveLayer(idx(), 0), enabled: () => idx() > 0 });
+def({ id: 'layer.rotCW', label: 'Rotate object 90°', run: () => { const o = objCenter(); if (o) transformObject({ layerId: doc.activeId, dx: 0, dy: 0, scale: 1, angle: Math.PI / 2, cx: o.cx, cy: o.cy }); }, enabled: hasDoc });
+def({ id: 'layer.fit', label: 'Fit object to canvas', run: () => {
+  const o = objCenter(); if (!o) return;
+  const k = Math.min(doc.width / o.b.w, doc.height / o.b.h);
+  transformObject({ layerId: doc.activeId, dx: doc.width / 2 - o.cx, dy: doc.height / 2 - o.cy, scale: k, angle: 0, cx: o.cx, cy: o.cy });
+}, enabled: hasDoc });
+def({ id: 'layer.center', label: 'Center on canvas', run: () => {
+  const o = objCenter(); if (!o) return;
+  transformObject({ layerId: doc.activeId, dx: Math.round(doc.width / 2 - o.cx), dy: Math.round(doc.height / 2 - o.cy), scale: 1, angle: 0, cx: o.cx, cy: o.cy });
+}, enabled: hasDoc });
+let clip: HTMLCanvasElement | null = null;
+// after visiting another app the system clipboard is the one people mean, so forget ours
+if (typeof window !== 'undefined') window.addEventListener('blur', () => { clip = null; });
+def({ id: 'edit.copy', label: 'Copy object', keys: 'Ctrl+C', run: () => {
+  const l = activeLayer(); if (!l) return;
+  clip = document.createElement('canvas'); clip.width = l.canvas.width; clip.height = l.canvas.height;
+  clip.getContext('2d')!.drawImage(l.canvas, 0, 0);
+}, enabled: hasDoc });
+def({ id: 'edit.paste', label: 'Paste object', keys: 'Ctrl+V', run: () => {
+  if (!clip || !doc.width) return;
+  pushHistory('Paste');
+  const l = createLayer('Pasted', doc.width, doc.height, clip);
+  doc.layers.splice(idx() + 1, 0, l); doc.activeId = l.id; changed(); fx.dropIn();
+}, enabled: () => !!clip && hasDoc() });
+def({ id: 'layer.export', label: 'Export object as PNG', run: () => {
+  const l = activeLayer(); const b = l && contentBounds(l); if (!l || !b) return;
+  const c = document.createElement('canvas'); c.width = b.w; c.height = b.h;
+  c.getContext('2d')!.drawImage(l.canvas, -b.x, -b.y);
+  c.toBlob((blob) => { if (!blob) return; const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${l.name}.png`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }, 'image/png');
+}, enabled: hasDoc });
 
 applyKeymap();
 
@@ -188,4 +231,17 @@ export function handleShortcut(e: KeyboardEvent): boolean {
   if (!cmd || (cmd.enabled && !cmd.enabled())) return false;
   cmd.run();
   return true;
+}
+
+/** The active object crumples off the canvas before it is deleted. */
+function crumpleActive() {
+  const l = activeLayer();
+  const b = l && contentBounds(l);
+  const cv = document.querySelector('canvas.touch-none') as HTMLCanvasElement | null;
+  if (!l || !b || !cv || fx.calm()) return;
+  const cut = document.createElement('canvas');
+  cut.width = b.w; cut.height = b.h;
+  cut.getContext('2d')!.drawImage(l.canvas, b.x, b.y, b.w, b.h, 0, 0, b.w, b.h);
+  const r = cv.getBoundingClientRect();
+  fx.crumple(cut, { x: r.left + view.panX + b.x * view.zoom, y: r.top + view.panY + b.y * view.zoom, w: b.w * view.zoom, h: b.h * view.zoom });
 }

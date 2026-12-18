@@ -1,3 +1,4 @@
+import FilterGallery from './FilterGallery';
 import { useEffect, useState } from 'react';
 import Dialog, { Field, inputCls } from './Dialog';
 import NewProjectDialog from './NewProjectDialog';
@@ -30,6 +31,7 @@ export default function Dialogs() {
       </div>
     </Dialog>
   );
+  if (typeof d === 'object' && d && 'fx' in d) return <FilterGallery onClose={close} initial={d.fx} />;
   if (typeof d === 'object') {
     const p = d.prompt;
     const meta = {

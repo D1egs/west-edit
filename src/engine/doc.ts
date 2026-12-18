@@ -1,3 +1,4 @@
+import type { TextSpec } from './text';
 import { settings } from '../settings';
 import { useEditor } from '../store';
 
@@ -28,6 +29,7 @@ export interface Layer {
   visible: boolean;
   opacity: number;
   blend: Blend;
+  text?: TextSpec;   // set on editable text layers
 }
 
 export function makeCanvas(w: number, h: number): HTMLCanvasElement {
@@ -77,7 +79,7 @@ export const markDirty = () => dirtyCb();
 
 // ---------------------------------------------------------------- history
 
-interface LayerMeta { layer: Layer; name: string; visible: boolean; opacity: number; blend: Blend }
+interface LayerMeta { layer: Layer; name: string; visible: boolean; opacity: number; blend: Blend; text?: TextSpec }
 interface Entry {
   label: string;
   width: number;
@@ -104,7 +106,7 @@ function capture(label: string, ids: string[] | 'all'): Entry {
   for (const l of doc.layers) if (want.includes(l.id)) pixels.set(l.id, copyCanvas(l.canvas));
   return {
     label, width: doc.width, height: doc.height, activeId: doc.activeId, pixels, selection: doc.selection,
-    layers: doc.layers.map((layer) => ({ layer, name: layer.name, visible: layer.visible, opacity: layer.opacity, blend: layer.blend })),
+    layers: doc.layers.map((layer) => ({ layer, name: layer.name, visible: layer.visible, opacity: layer.opacity, blend: layer.blend, text: layer.text })),
   };
 }
 
@@ -114,7 +116,7 @@ function restore(e: Entry) {
   doc.activeId = e.activeId;
   doc.selection = e.selection;
   doc.layers = e.layers.map((m) => {
-    Object.assign(m.layer, { name: m.name, visible: m.visible, opacity: m.opacity, blend: m.blend });
+    Object.assign(m.layer, { name: m.name, visible: m.visible, opacity: m.opacity, blend: m.blend, text: m.text });
     const px = e.pixels.get(m.layer.id);
     if (px) {
       const c = m.layer.canvas;
@@ -266,6 +268,9 @@ export function setLayerProps(id: string, patch: Partial<Pick<Layer, 'name' | 'v
   Object.assign(l, patch);
   changed(false);
 }
+
+/** Painting or filtering a text layer turns it into ordinary pixels. */
+export function rasterize(l: Layer) { if (l.text) delete l.text; }
 
 export function setActive(id: string) {
   doc.activeId = id;

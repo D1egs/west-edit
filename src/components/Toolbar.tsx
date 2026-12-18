@@ -2,9 +2,10 @@ import { useState, type ComponentType } from 'react';
 import {
   Move, SquareDashed, CircleDashed, Lasso, LassoSelect, Magnet, WandSparkles, Sparkle, PaintbrushVertical, Crop,
   Bandage, Stamp, Brush, Eraser, Waves, Droplet, Sparkles, Pointer, Sun, Moon, Palette, Hand, ZoomIn,
-  SlidersHorizontal, Scaling, ArrowLeftRight, Smile, PanelLeftOpen, PanelLeftClose,
+  SlidersHorizontal, Scaling, Type, ArrowLeftRight, Smile, PanelLeftOpen, PanelLeftClose,
 } from 'lucide-react';
 import { useEditor, type ToolId } from '../store';
+import { pop } from '../engine/fx';
 
 type Icon = ComponentType<{ className?: string; strokeWidth?: number }>;
 export interface ToolDef { id: ToolId; label: string; key: string; icon: Icon }
@@ -22,11 +23,12 @@ export const GROUPS: ToolDef[][] = [
   [{ id: 'liquify', label: 'Liquify', key: 'Y', icon: Waves }, { id: 'face', label: 'Face Reshape', key: 'Y', icon: Smile }],
   [{ id: 'blur', label: 'Blur', key: 'R', icon: Droplet }, { id: 'sharpen', label: 'Sharpen', key: 'R', icon: Sparkles }, { id: 'smudge', label: 'Smudge', key: 'R', icon: Pointer }],
   [{ id: 'dodge', label: 'Dodge', key: 'O', icon: Sun }, { id: 'burn', label: 'Burn', key: 'O', icon: Moon }, { id: 'sponge', label: 'Sponge', key: 'O', icon: Palette }],
-  [{ id: 'adjust', label: 'Adjustments', key: 'A', icon: SlidersHorizontal }, { id: 'transform', label: 'Transform', key: 'T', icon: Scaling }],
+  [{ id: 'text', label: 'Text', key: 'T', icon: Type }, { id: 'transform', label: 'Transform', key: 'T', icon: Scaling }],
+  [{ id: 'adjust', label: 'Adjustments', key: 'A', icon: SlidersHorizontal }],
   [{ id: 'hand', label: 'Hand', key: 'H', icon: Hand }, { id: 'zoom', label: 'Zoom', key: 'Z', icon: ZoomIn }],
 ];
 export const TOOLS: ToolDef[] = GROUPS.flat();
-const SEPARATE_AFTER = new Set([0, 4, 8, 10, 11]);
+const SEPARATE_AFTER = new Set([0, 4, 8, 10, 12]);
 
 /** Single key selects the group's current tool; Shift+key cycles within the group. */
 export function toolForKey(key: string, shift: boolean, current: ToolId): ToolId | null {
@@ -80,7 +82,7 @@ export default function Toolbar() {
           {GROUPS.map((g, gi) => (
             <div key={gi} className={SEPARATE_AFTER.has(gi) ? 'mb-1.5 border-b border-line pb-1.5' : ''}>
               {g.map((t) => (
-                <button key={t.id} onClick={() => { lastInGroup.set(g, t.id); setTool(t.id); }}
+                <button key={t.id} onClick={(e) => { lastInGroup.set(g, t.id); setTool(t.id); pop(e.currentTarget.querySelector('svg')); }}
                   className={`flex h-8 w-full items-center gap-2.5 rounded-lg px-2 text-left text-[13px] transition-colors ${t.id === tool ? 'bg-panel-3 text-fg' : 'text-dim hover:bg-panel-2 hover:text-fg'}`}>
                   <t.icon className="h-[17px] w-[17px] shrink-0" strokeWidth={1.6} />
                   <span className="flex-1 truncate">{t.label}</span>
@@ -106,7 +108,7 @@ export default function Toolbar() {
           <div key={gi} className={`relative ${SEPARATE_AFTER.has(gi) ? 'mb-1.5 after:absolute after:-bottom-1 after:left-1.5 after:right-1.5 after:h-px after:bg-line' : ''}`}>
             <button
               title={`${cur.label} (${cur.key})`}
-              onClick={() => { lastInGroup.set(g, cur.id); setTool(cur.id); setFly(null); }}
+              onClick={(e) => { lastInGroup.set(g, cur.id); setTool(cur.id); setFly(null); pop(e.currentTarget.querySelector('svg')); }}
               onContextMenu={(e) => { e.preventDefault(); if (g.length > 1) setFly(gi); }}
               onPointerDown={(e) => {
                 if (g.length < 2) return;
@@ -124,7 +126,7 @@ export default function Toolbar() {
               <div className="fixed inset-0 z-30" onMouseDown={() => setFly(null)} />
               <div className="animate-pop absolute left-10 top-0 z-40 w-56 rounded-lg border border-line-2 bg-panel-2 p-1 shadow-2xl">
                 {g.map((t) => (
-                  <button key={t.id} onClick={() => { lastInGroup.set(g, t.id); setTool(t.id); setFly(null); }}
+                  <button key={t.id} onClick={(e) => { lastInGroup.set(g, t.id); setTool(t.id); setFly(null); pop(e.currentTarget.querySelector('svg')); }}
                     className={`flex h-8 w-full items-center gap-2.5 rounded-md px-2 ${t.id === tool ? 'bg-panel-3' : ''} hover:bg-panel-3`}>
                     <t.icon className="h-4 w-4" strokeWidth={1.6} /><span className="flex-1 text-left">{t.label}</span><span className="text-faint">{t.key}</span>
                   </button>

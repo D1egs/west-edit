@@ -9,9 +9,11 @@
     clippy::chunks_exact_to_as_chunks
 )]
 
-pub mod face;
 pub mod filters;
+pub mod fx;
+pub mod gifenc;
 pub mod liquify;
+pub mod mls;
 pub mod selection;
 
 #[cfg(target_arch = "wasm32")]

@@ -55,10 +55,13 @@ jobs:
           releaseName: West Edit v__VERSION__
           releaseBody: |
             **Windows:** download the `x64-setup.exe`.
-            **macOS:** `aarch64.dmg` for Apple silicon Macs (Intel Macs are not supported yet). The app is not notarized yet: right-click it and choose Open the first time.
+            **macOS:** `aarch64.dmg` for Apple silicon Macs (Intel Macs are not supported yet). The app is signed ad-hoc but not notarized: the first time, right-click it and choose Open. If macOS still says it is damaged, run `xattr -cr "/Applications/West Edit.app"` in Terminal.
             **Linux:** `.deb` (Debian, Ubuntu), `.rpm` (Fedora) or `.AppImage` (any distribution).
 
             See CHANGELOG.md for what changed.
           releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }}
+      - name: Verify macOS signature
+        if: startsWith(matrix.os, 'macos')
+        run: codesign --verify --deep --strict --verbose=2 "src-tauri/target/${{ matrix.target }}/release/bundle/macos/West Edit.app"

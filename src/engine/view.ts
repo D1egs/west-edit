@@ -4,7 +4,8 @@ import { useEditor, brushFor } from '../store';
 import { antsOutline, selectionCanvas } from './selection';
 import { ui } from '../uiState';
 import { settings } from '../settings';
-import { faceMarks, MARKS } from './face';
+import { faceMesh, faceDragging, LINES, LABELS } from './face';
+import { contentBounds, handlesOf, type Xform } from './objects';
 
 /** Viewport: screen = doc * zoom + pan (CSS pixels). */
 export const view = { zoom: 1, panX: 0, panY: 0, cssW: 0, cssH: 0 };
@@ -12,7 +13,7 @@ export const view = { zoom: 1, panX: 0, panY: 0, cssW: 0, cssH: 0 };
 /** Transient previews the renderer composites without touching layer pixels. */
 export const preview = {
   stroke: null as null | { layerId: string; canvas: HTMLCanvasElement; alpha: number; op: GlobalCompositeOperation },
-  move: null as null | { layerId: string; dx: number; dy: number },
+  move: null as null | Xform,                         // object being moved / scaled / rotated
   pointer: null as null | { x: number; y: number },   // doc coords, for brush cursor
   cloneSource: null as null | { x: number; y: number },
   cloneTarget: null as null | { x: number; y: number }, // live sample position while painting
@@ -33,6 +34,8 @@ let compKey = '';
 let checker: CanvasPattern | null = null;
 let scratch: HTMLCanvasElement | null = null;
 let maskedBuf: HTMLCanvasElement | null = null;
+
+export const viewCanvas = () => canvas;
 
 export function attachView(c: HTMLCanvasElement) {
   canvas = c;
@@ -123,7 +126,12 @@ function buildComposite(): HTMLCanvasElement {
     c.globalAlpha = l.opacity;
     c.globalCompositeOperation = l.blend;
     const m = preview.move && preview.move.layerId === l.id ? preview.move : null;
-    c.drawImage(layerSource(l, adj), m ? m.dx : 0, m ? m.dy : 0, l.canvas.width, l.canvas.height);
+    if (m) {
+      c.save();
+      c.translate(m.cx + m.dx, m.cy + m.dy); c.rotate(m.angle); c.scale(m.scale, m.scale); c.translate(-m.cx, -m.cy);
+      c.drawImage(layerSource(l, adj), 0, 0, l.canvas.width, l.canvas.height);
+      c.restore();
+    } else c.drawImage(layerSource(l, adj), 0, 0, l.canvas.width, l.canvas.height);
   }
   c.globalAlpha = 1;
   c.globalCompositeOperation = 'source-over';
@@ -257,6 +265,8 @@ function drawOverlays(c: CanvasRenderingContext2D) {
     c.strokeStyle = '#fff'; c.setLineDash([4 / z, 4 / z]); c.lineDashOffset = -antsPhase / z; c.stroke(outline);
     c.restore();
   }
+  if (s.tool === 'move') drawObjectOutline(c, toS);
+
   if (preview.selRect) {
     const r = preview.selRect;
     ants(() => { c.beginPath(); if (r.ellipse) c.ellipse(r.x + r.w / 2, r.y + r.h / 2, r.w / 2, r.h / 2, 0, 0, Math.PI * 2); else c.rect(r.x, r.y, r.w, r.h); });
@@ -325,27 +335,58 @@ function drawOverlays(c: CanvasRenderingContext2D) {
     c.restore();
   }
   if (s.tool === 'face') {
-    const m = faceMarks();
+    const m = faceMesh();
     if (m) {
       c.save();
-      // faint outline joining the points so the face frame is readable
-      c.strokeStyle = 'rgba(255,255,255,0.35)'; c.setLineDash([3, 4]); c.lineWidth = 1; c.beginPath();
-      for (const [a, b] of [['le', 're'], ['le', 'nose'], ['re', 'nose'], ['nose', 'mouth'], ['mouth', 'chin']] as const) {
-        const [ax, ay] = toS(m[a].x, m[a].y), [bx, by] = toS(m[b].x, m[b].y);
-        c.moveTo(ax, ay); c.lineTo(bx, by);
+      const hot = faceDragging();
+      c.strokeStyle = 'rgba(255,255,255,0.5)'; c.lineWidth = 1.25; c.lineJoin = 'round';
+      for (const line of LINES[m.mode]) {
+        c.beginPath();
+        line.forEach((k, i) => { const [x, y] = toS(m.at[k].x, m.at[k].y); if (i) c.lineTo(x, y); else c.moveTo(x, y); });
+        c.stroke();
       }
-      c.stroke(); c.setLineDash([]);
       c.font = '11px Segoe UI Variable Text, Segoe UI, sans-serif'; c.textBaseline = 'middle';
-      for (const mk of MARKS) {
-        const [x, y] = toS(m[mk.id].x, m[mk.id].y);
-        c.fillStyle = '#000'; c.beginPath(); c.arc(x, y, 7, 0, Math.PI * 2); c.fill();
-        c.strokeStyle = '#fff'; c.lineWidth = 2; c.stroke();
-        c.fillStyle = '#fff'; c.beginPath(); c.arc(x, y, 2, 0, Math.PI * 2); c.fill();
-        const left = mk.id === 'le'; c.textAlign = left ? 'right' : 'left'; const tx = left ? x - 12 : x + 12;
-        c.lineWidth = 3; c.strokeStyle = 'rgba(0,0,0,.8)'; c.strokeText(mk.label, tx, y); c.fillText(mk.label, tx, y);
+      const sculpt = s.faceSculpt;
+      for (const [k, p] of Object.entries(m.at)) {
+        const [x, y] = toS(p.x, p.y), r = k === hot ? 6.5 : sculpt ? 4 : 5;
+        c.fillStyle = k === hot ? '#fff' : '#000'; c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
+        c.strokeStyle = sculpt ? 'rgba(255,255,255,.85)' : '#fff'; c.lineWidth = 1.75; c.stroke();
+        if (m.mode === 'profile' && LABELS[k] && !sculpt) {
+          const fwd = m.at.tip.x >= m.at.jaw.x ? 1 : -1, back = k === 'jaw'; // labels go in the open space, off the face
+          const side = back ? -fwd : fwd;
+          c.textAlign = side > 0 ? 'left' : 'right'; c.lineWidth = 3; c.strokeStyle = 'rgba(0,0,0,.8)'; c.fillStyle = '#fff';
+          c.strokeText(LABELS[k], x + side * 11, y); c.fillText(LABELS[k], x + side * 11, y);
+        }
       }
       c.restore();
     }
   }
   if (u.showRulers) drawRulers(c);
+}
+
+/** Selected object: an animated outline that follows its live transform, with handles. */
+function drawObjectOutline(c: CanvasRenderingContext2D, toS: (x: number, y: number) => readonly [number, number]) {
+  const l = doc.layers.find((x) => x.id === doc.activeId);
+  if (!l || !l.visible) return;
+  const b = contentBounds(l);
+  if (!b) return;
+  const m = preview.move && preview.move.layerId === l.id ? preview.move : null;
+  const tf = (x: number, y: number) => {
+    if (!m) return toS(x, y);
+    const ux = (x - m.cx) * m.scale, uy = (y - m.cy) * m.scale, ca = Math.cos(m.angle), sa = Math.sin(m.angle);
+    return toS(m.cx + m.dx + ux * ca - uy * sa, m.cy + m.dy + ux * sa + uy * ca);
+  };
+  const pts = [tf(b.x, b.y), tf(b.x + b.w, b.y), tf(b.x + b.w, b.y + b.h), tf(b.x, b.y + b.h)];
+  c.save();
+  c.beginPath(); pts.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y))); c.closePath();
+  c.lineWidth = 1; c.strokeStyle = 'rgba(0,0,0,.7)'; c.setLineDash([]); c.stroke();
+  c.strokeStyle = '#fff'; c.setLineDash([5, 4]); c.lineDashOffset = -antsPhase; c.stroke();
+  c.setLineDash([]);
+  const hs = handlesOf(b, view.zoom);
+  const top = tf(b.x + b.w / 2, b.y), rot = tf(hs.rot.x, hs.rot.y);
+  c.beginPath(); c.moveTo(top[0], top[1]); c.lineTo(rot[0], rot[1]); c.strokeStyle = 'rgba(255,255,255,.6)'; c.stroke();
+  c.fillStyle = '#fff'; c.strokeStyle = 'rgba(0,0,0,.6)';
+  for (const [x, y] of pts) { c.beginPath(); c.rect(x - 4, y - 4, 8, 8); c.fill(); c.stroke(); }
+  c.beginPath(); c.arc(rot[0], rot[1], 5, 0, Math.PI * 2); c.fill(); c.stroke();
+  c.restore();
 }

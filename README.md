@@ -36,8 +36,18 @@ Most photo editors are either heavy suites or thin web toys. West Edit sits in b
 
 **Retouching**
 - Liquify with push, pull, expand, pinch, twirl, restore and smooth. The warp is a displacement field over the original pixels, so restoring is lossless.
-- Face Reshape with 12 controls: eye size, distance and height; nose width and length; mouth width, smile and lips; face width, jaw, chin and forehead. You place five guide points; nothing is guessed.
+- Face sculpting on a moving-least-squares warp: a 21-point front mesh (17 sliders, mirrored editing) and a side-profile mode with midface, chin, jaw, neck-jaw line, lips, nose and forehead, plus presets such as Forward growth. Drag features directly in Sculpt mode. You place the points; nothing is guessed.
 - Healing brush, clone stamp (aligned or not), smudge, blur, sharpen, dodge, burn, sponge.
+
+**Objects, text and filters**
+- Click an object to select it: an outline with scale and rotate handles. Right-click for arrange, transform, blend mode, opacity, filters, copy and paste, and export.
+- Editable text layers: font, weight, italic, alignment, letter spacing, line height, outline and shadow.
+- Filter gallery (`Ctrl+Shift+F`), 18 filters written in Rust, from oil paint and halftone to twirl and chromatic aberration, with a drag-to-compare preview.
+- Picture library: Openverse and Wikimedia Commons, with creator and licence kept on each layer.
+
+**GIF and video**
+- Pick Image, GIF or Video on Home. The video editor has a multi-track timeline, trimming and splitting, keyframes, speed, transitions, animated titles, audio with fades and a sounds library.
+- Export MP4 (H.264 + AAC through WebCodecs, WebM fallback) or animated GIF from a Rust encoder.
 
 **Painting**
 - Brush and eraser with size, hardness, opacity, **flow** and **spacing**.
@@ -59,7 +69,7 @@ Most photo editors are either heavy suites or thin web toys. West Edit sits in b
 - Rulers, guides, grid and snapping. Crop, resize, rotate, flip, layer transform.
 - Export PNG, JPG and WebP with quality and scale. Save `.wedit` project files.
 
-**Assistant** (optional, bring your own OpenRouter key)
+**Assistant** (optional: OpenRouter, or any OpenAI-compatible server such as Ollama, LM Studio, OpenAI or Groq)
 - A chat panel beside the canvas (`Ctrl+K`). Ask in plain words: it finds photos, draws vector art, adds text, adjusts colour and edits layers for you.
 - **Auto** picks the strongest current model that can both see images and use tools, or choose any model yourself.
 - Finds photos on Openverse, limited to Creative Commons licences that allow editing; each layer is named with the creator and licence.
@@ -152,9 +162,10 @@ Pixel work that touches the whole image runs in Rust. The canvas renderer and br
 Honest list of what is not built yet:
 - Layer masks, groups, clipping and layer effects
 - Adjustment layers, HSL per colour, colour balance, LUTs
-- Spot healing and patch tool; mesh, perspective and puppet warp
+- Spot healing and patch tool; perspective and puppet warp
 - Automatic face and subject detection (needs a bundled on-device model)
 - Brush stabilisation, custom brush tips
+- GIF frame-by-frame painting with onion skins
 - PSD import; code signing and notarization for the installers
 
 ## Contributing

@@ -178,13 +178,33 @@ export function snapToEdge(px: Uint8ClampedArray, w: number, h: number, x: numbe
 // ---------------------------------------------------------------- face reshape
 
 /** Warp `src` by the face controls into a new buffer. params: 10 point coords + 12 amounts (-1..1). */
-export function faceWarp(src: Uint8ClampedArray, w: number, h: number, params: number[]): Uint8ClampedArray {
+export function mlsWarp(src: Uint8ClampedArray, w: number, h: number, pts: number[], reach: number): Uint8ClampedArray {
   const n = src.length;
   const sp = put(src, n);
   const dp = ex.alloc(n) as number;
-  const [pp, pn] = f32(params);
-  ex.face_warp(sp, dp, w, h, pp);
+  const [pp, pn] = f32(pts);
+  ex.mls_warp(sp, dp, w, h, pp, pts.length / 4, reach);
   const out = new Uint8ClampedArray(take(dp, n));
   free(sp, n); free(dp, n); free(pp, pn);
   return out;
+}
+
+// ---------------------------------------------------------------- creative filters
+
+/** Run creative filter `kind` (see fxList.ts) in place. */
+export function fxApply(px: Uint8ClampedArray, w: number, h: number, kind: number, a: number, b: number, c: number, mask: Uint8Array | null = null) {
+  inPlace(px, mask, (pp, mp) => ex.fx(pp, w, h, kind, a, b, c, mp));
+}
+
+/** Animated GIF from equal-size RGBA frames. `delayMs` per frame; `loops` 0 = forever; `quality` 1 (best) … 30 (fastest). */
+export function gifEncode(frames: ImageData[], delayMs: number, loops = 0, quality = 10): Blob {
+  if (!frames.length) throw new Error('No frames to encode');
+  const { width: w, height: h } = frames[0];
+  const size = w * h * 4, n = size * frames.length;
+  const p = ex.alloc(n) as number;
+  frames.forEach((f, i) => mem().set(f.data, p + i * size));
+  const out = ex.gif_encode(p, w, h, frames.length, Math.max(2, Math.round(delayMs / 10)), loops, quality) as number;
+  const bytes = take(out, ex.gif_len() as number);
+  free(p, n);
+  return new Blob([bytes], { type: 'image/gif' });
 }

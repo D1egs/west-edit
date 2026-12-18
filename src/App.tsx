@@ -9,9 +9,11 @@ import StatusBar from './components/StatusBar';
 import Home from './components/Home';
 import { lazy, Suspense } from 'react';
 const Dialogs = lazy(() => import('./components/Dialogs')); // rarely needed: loaded on first dialog
-const AIPanel = lazy(() => import('./components/AIPanel'));  // loaded the first time the assistant opens
+const AIPanel = lazy(() => import('./components/AIPanel'));
+const VideoWorkspace = lazy(() => import('./video/VideoWorkspace')); // video and GIF workspaces load on first use  // loaded the first time the assistant opens
 import { splashProgress, splashDone } from './splash';
 import DragGhost from './components/DragGhost';
+import { ContextMenuHost } from './components/Menu';
 import Logo from './components/Logo';
 import { useEditor } from './store';
 import { useUI } from './uiState';
@@ -104,7 +106,9 @@ export default function App() {
 
   return (
     <div className="app-in flex h-full flex-col" onContextMenu={(e) => e.preventDefault()}>
-      {view === 'home' ? <Home /> : (<>
+      {view === 'home' ? <Home /> : view === 'video' ? (
+        <Suspense fallback={null}><VideoWorkspace onExit={() => useEditor.getState().set({ view: 'home' })} /></Suspense>
+      ) : (<>
         <div className={enter ? 'enter-top' : ''}><MenuBar /><TopBar /></div>
         <div className="flex min-h-0 flex-1">
           <div className={`flex ${enter ? 'enter-left' : ''}`}><Toolbar /></div>
@@ -120,6 +124,7 @@ export default function App() {
       </>)}
       <Suspense fallback={null}><DialogsWhenOpen /></Suspense>
       <DragGhost />
+      <ContextMenuHost />
     </div>
   );
 }

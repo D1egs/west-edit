@@ -1,3 +1,4 @@
+import type { TextSpec } from './text';
 import { settings } from '../settings';
 import { create } from 'zustand';
 import { get, set as idbSet, del } from 'idb-keyval';
@@ -16,7 +17,7 @@ export interface ProjectMeta {
   id: string; name: string; width: number; height: number;
   created: number; updated: number; folder: string | null; thumb: string; layers: number;
 }
-interface StoredLayer { name: string; visible: boolean; opacity: number; blend: Blend; png: Blob }
+interface StoredLayer { name: string; visible: boolean; opacity: number; blend: Blend; png: Blob; text?: TextSpec }
 interface StoredProject { width: number; height: number; activeIndex: number; layers: StoredLayer[]; original?: Blob }
 
 const K_META = 'ilab:projects', K_FOLDERS = 'ilab:folders', K_TABS = 'ilab:tabs';
@@ -120,7 +121,7 @@ async function importIlab(f: File, folder: string | null) {
   }));
   const id = await storeNew(f.name.replace(/\.[^.]+$/, ''), p.width, p.height, layers, folder);
   const data = (await get(kData(id))) as StoredProject;
-  p.layers.forEach((m: StoredLayer, i: number) => Object.assign(data.layers[i], { visible: m.visible, opacity: m.opacity, blend: m.blend }));
+  p.layers.forEach((m: StoredLayer, i: number) => Object.assign(data.layers[i], { visible: m.visible, opacity: m.opacity, blend: m.blend, text: m.text }));
   await idbSet(kData(id), data);
   return id;
 }
@@ -135,7 +136,7 @@ async function loadDoc(id: string) {
     const bmp = await createImageBitmap(m.png);
     const l = createLayer(m.name, data.width, data.height, bmp);
     bmp.close();
-    Object.assign(l, { visible: m.visible, opacity: m.opacity, blend: m.blend });
+    Object.assign(l, { visible: m.visible, opacity: m.opacity, blend: m.blend, text: m.text });
     return l;
   }));
   newDocument(data.width, data.height, layers, meta.name);
@@ -206,7 +207,7 @@ export async function flushSave(id: string) {
   clearTimeout(timer);
   const data: StoredProject = {
     width: doc.width, height: doc.height, activeIndex: doc.layers.findIndex((l) => l.id === doc.activeId),
-    layers: await Promise.all(doc.layers.map(async (l) => ({ name: l.name, visible: l.visible, opacity: l.opacity, blend: l.blend, png: await toBlob(l.canvas) }))),
+    layers: await Promise.all(doc.layers.map(async (l) => ({ name: l.name, visible: l.visible, opacity: l.opacity, blend: l.blend, text: l.text, png: await toBlob(l.canvas) }))),
     original: doc.original ? await toBlob(doc.original) : undefined,
   };
   await idbSet(kData(id), data);

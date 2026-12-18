@@ -1,6 +1,7 @@
 import { doc, composite, createLayer, pushHistory, changed } from './doc';
 import { importFiles, openProject } from './projects';
 import { useEditor } from '../store';
+import { flyAway } from './fx';
 
 export type ExportFormat = 'png' | 'jpeg' | 'webp';
 const MIME: Record<ExportFormat, string> = { png: 'image/png', jpeg: 'image/jpeg', webp: 'image/webp' };
@@ -88,7 +89,7 @@ export async function exportImage(format: ExportFormat, quality = 0.92, scale = 
     flat = c;
   }
   const blob = await toBlob(flat, MIME[format], format === 'png' ? undefined : quality);
-  if (await saveBlob(blob, `${baseName()}.${EXT[format]}`, format.toUpperCase(), EXT[format])) notify(`Exported ${format === 'jpeg' ? 'JPG' : format.toUpperCase()}`);
+  if (await saveBlob(blob, `${baseName()}.${EXT[format]}`, format.toUpperCase(), EXT[format])) { notify(`Exported ${format === 'jpeg' ? 'JPG' : format.toUpperCase()}`); flyAway(`${baseName()}.${EXT[format]}`); }
 }
 
 /** File > Save As: a portable .wedit file (JSON, layers as PNG). */
@@ -97,7 +98,7 @@ export async function saveIlab() {
   const project = {
     app: 'westedit', version: 1, width: doc.width, height: doc.height,
     activeIndex: doc.layers.findIndex((l) => l.id === doc.activeId),
-    layers: doc.layers.map((l) => ({ name: l.name, visible: l.visible, opacity: l.opacity, blend: l.blend, png: l.canvas.toDataURL('image/png') })),
+    layers: doc.layers.map((l) => ({ name: l.name, visible: l.visible, opacity: l.opacity, blend: l.blend, text: l.text, png: l.canvas.toDataURL('image/png') })),
   };
   const blob = new Blob([JSON.stringify(project)], { type: 'application/json' });
   if (await saveBlob(blob, `${baseName()}.wedit`, 'West Edit project', 'wedit')) notify('Project file saved');

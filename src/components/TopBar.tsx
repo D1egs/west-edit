@@ -8,6 +8,7 @@ import { openDialog, useUI } from '../engine/commands';
 import { pickAndOpen } from '../engine/io';
 import { useWorkspace, openProject, closeTab, goHome } from '../engine/projects';
 import { IconBtn } from './ui';
+import { useMenu } from './Menu';
 
 export default function TopBar() {
   const s = useEditor();
@@ -22,13 +23,14 @@ export default function TopBar() {
       <IconBtn title="Redo (Ctrl+Shift+Z)" onClick={redo} disabled={!s.canRedo}><Redo2 className="h-4 w-4" /></IconBtn>
       <div className="mx-1.5 h-5 w-px bg-line" />
       <IconBtn title="Zoom out (Ctrl+-)" onClick={() => setZoom(view.zoom / 1.25)} disabled={!s.hasDoc}><ZoomOut className="h-4 w-4" /></IconBtn>
-      <select
-        value="" onChange={(e) => setZoom(+e.target.value)} disabled={!s.hasDoc} title="Zoom"
-        className="h-8 w-[72px] rounded-lg border border-line-2 bg-bg px-1.5 text-center tabular-nums outline-none"
-      >
-        <option value="" hidden>{Math.round(s.zoom * 100)}%</option>
-        {zoomPresets.map((z) => <option key={z} value={z}>{z * 100}%</option>)}
-      </select>
+      <button disabled={!s.hasDoc} title="Zoom"
+        onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); useMenu.getState().open(r.left, r.bottom + 4, [
+          ...zoomPresets.map((z) => ({ label: `${z * 100}%`, checked: Math.abs(s.zoom - z) < 0.001, run: () => setZoom(z) })),
+          { sep: true }, { label: 'Fit on screen', keys: 'Ctrl+0', run: fitView },
+        ]); }}
+        className="press h-8 w-[64px] rounded-md bg-panel-2 text-center text-[12.5px] tabular-nums ring-1 ring-line-2 transition-colors hover:ring-faint disabled:opacity-40">
+        {Math.round(s.zoom * 100)}%
+      </button>
       <IconBtn title="Zoom in (Ctrl+=)" onClick={() => setZoom(view.zoom * 1.25)} disabled={!s.hasDoc}><ZoomIn className="h-4 w-4" /></IconBtn>
       <IconBtn title="Fit on screen (Ctrl+0)" onClick={fitView} disabled={!s.hasDoc}><Maximize className="h-3.5 w-3.5" /></IconBtn>
       <IconBtn title="Compare with original (hold \)" active={s.showBefore} disabled={!s.hasDoc}

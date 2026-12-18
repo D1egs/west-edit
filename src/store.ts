@@ -3,7 +3,7 @@ import { create } from 'zustand';
 export type ToolId =
   | 'move' | 'liquify' | 'clone' | 'heal' | 'brush' | 'eraser'
   | 'smudge' | 'blur' | 'sharpen' | 'dodge' | 'burn' | 'sponge' | 'crop' | 'hand' | 'zoom' | 'adjust' | 'transform'
-  | 'marquee' | 'ellipse' | 'lasso' | 'polygon' | 'magnetic' | 'wand' | 'quick' | 'selbrush' | 'face';
+  | 'marquee' | 'ellipse' | 'lasso' | 'polygon' | 'magnetic' | 'wand' | 'quick' | 'selbrush' | 'face' | 'text';
 
 export type SelMode = 'replace' | 'add' | 'subtract' | 'intersect';
 
@@ -35,14 +35,8 @@ const PRESET_KEY = 'ilab:brushPresets';
 const loadPresets = (): BrushPreset[] => { try { return JSON.parse(localStorage.getItem(PRESET_KEY) ?? '[]'); } catch { return []; } };
 
 /** Face reshape amounts, each -100..100 (0 = unchanged). */
-export interface FaceParams {
-  eyeSize: number; eyeDistance: number; eyeHeight: number; noseWidth: number; noseLength: number;
-  mouthWidth: number; smile: number; lips: number; faceWidth: number; jawWidth: number; chin: number; forehead: number;
-}
-export const DEFAULT_FACE: FaceParams = {
-  eyeSize: 0, eyeDistance: 0, eyeHeight: 0, noseWidth: 0, noseLength: 0,
-  mouthWidth: 0, smile: 0, lips: 0, faceWidth: 0, jawWidth: 0, chin: 0, forehead: 0,
-};
+/** Face sculpt slider values, -100..100, keyed by slider (see engine/face.ts). */
+export type FaceParams = Record<string, number>;
 
 export interface AdjustParams {
   exposure: number;    // -3..3 stops
@@ -102,9 +96,13 @@ interface EditorState {
   selAntiAlias: boolean;
   sampleAllLayers: boolean;
   selFeather: number;
-  view: 'home' | 'editor';
+  view: 'home' | 'editor' | 'video';
   presets: BrushPreset[];
   face: FaceParams;
+  faceMode: 'front' | 'profile';
+  faceSculpt: boolean;  // drag features to reshape (otherwise drag places the mesh)
+  faceMirror: boolean;
+  editingText: string | null; // id of the text layer being typed into
 
   bump: () => void;
   setTool: (t: ToolId) => void;
@@ -157,7 +155,8 @@ export const useEditor = create<EditorState>((set, get) => ({
   selFeather: 0,
   view: 'home',
   presets: loadPresets(),
-  face: { ...DEFAULT_FACE },
+  editingText: null,
+  face: {}, faceMode: 'front', faceSculpt: false, faceMirror: true,
 
   bump: () => set((s) => ({ rev: s.rev + 1 })),
   setTool: (tool) => set({ tool, cropRect: get().tool === 'crop' && tool !== 'crop' ? null : get().cropRect }),

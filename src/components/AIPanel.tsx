@@ -4,7 +4,8 @@ import {
   Search, Copy, ArrowDown, Shapes, Wand2, Type, LogOut,
 } from 'lucide-react';
 import { useChat, send, stop, newChat, type Part, type Turn } from '../ai/chat';
-import { checkKey, listModels, pickBest, type ModelInfo } from '../ai/openrouter';
+import { checkConnection, listModels, pickBest, canGenerate, PRESETS, type ModelInfo, type Provider } from '../ai/provider';
+import { Segmented } from './ui';
 import { runTool, TOOL_LABEL, type ImageHit } from '../ai/tools';
 import { useUI } from '../uiState';
 import { useEditor } from '../store';
@@ -40,7 +41,7 @@ function HitGrid({ hits }: { hits: ImageHit[] }) {
   const hasDoc = useEditor((s) => s.hasDoc);
   const add = async (h: ImageHit) => {
     setAdding(h.id);
-    try { await runTool('add_image', { id: h.id }, '', new AbortController().signal); } finally { setAdding(null); }
+    try { await runTool('add_image', { id: h.id }, null, new AbortController().signal); } finally { setAdding(null); }
   };
   return (
     <div className="grid grid-cols-3 gap-1.5">
@@ -122,33 +123,51 @@ function AssistantMsg({ t, live }: { t: Turn; live: boolean }) {
 // ---------------------------------------------------------------- key onboarding
 
 function Connect() {
-  const setCfg = useChat((s) => s.setCfg);
+  const { cfg, setCfg } = useChat();
+  const [provider, setProvider] = useState<Provider>(cfg.provider);
   const [key, setKey] = useState('');
+  const [url, setUrl] = useState(cfg.baseUrl || PRESETS[0].url);
   const [state, setState] = useState<'idle' | 'checking' | string>('idle');
+  const or = provider === 'openrouter';
+  const ok = or ? !!key.trim() : !!url.trim();
   const go = async () => {
-    const k = key.trim();
-    if (!k) return;
+    if (!ok) return;
     setState('checking');
-    try { await checkKey(k); setCfg({ key: k }); } catch (e: any) { setState(e.message ?? 'Could not connect'); }
+    const c = { provider, key: key.trim(), baseUrl: url.trim() };
+    try { await checkConnection(c); setCfg({ ...c, connected: true, model: 'auto', web: or && cfg.web }); }
+    catch (e: any) { setState(e.message ?? 'Could not connect'); }
   };
+  const field = 'h-9 rounded-lg border border-line-2 bg-bg px-3 font-mono text-[12px] outline-none transition-colors focus:border-faint';
   return (
     <div className="ai-in m-auto flex w-full max-w-[300px] flex-col gap-3 px-4">
       <div className="grid h-9 w-9 place-items-center rounded-lg border border-line-2 text-dim"><KeyRound className="h-4 w-4" /></div>
       <div>
-        <h2 className="text-[15px] font-semibold">Connect OpenRouter</h2>
-        <p className="mt-1 leading-relaxed text-dim">The assistant runs on your own OpenRouter key. You pay OpenRouter directly for what you use.</p>
+        <h2 className="text-[15px] font-semibold">Connect a model</h2>
+        <p className="mt-1 leading-relaxed text-dim">{or
+          ? 'Use your own OpenRouter key. You pay OpenRouter directly for what you use.'
+          : 'Any OpenAI-compatible server: a local model in Ollama or LM Studio, OpenAI, Groq or your own gateway.'}</p>
       </div>
-      <input autoFocus type="password" value={key} onChange={(e) => { setKey(e.target.value); setState('idle'); }} onKeyDown={(e) => e.key === 'Enter' && go()}
-        placeholder="sk-or-v1-…" spellCheck={false}
-        className="h-9 rounded-lg border border-line-2 bg-bg px-3 font-mono text-[12px] outline-none transition-colors focus:border-faint" />
+      <Segmented value={provider} onChange={(v) => { setProvider(v); setState('idle'); }}
+        options={[{ value: 'openrouter', label: 'OpenRouter' }, { value: 'custom', label: 'Custom endpoint' }]} />
+      {!or && <>
+        <div className="flex flex-wrap gap-1.5">
+          {PRESETS.map((p) => (
+            <button key={p.name} onClick={() => { setUrl(p.url); setState('idle'); }}
+              className={`press rounded-full px-2.5 py-1 text-[12px] ring-1 ${url === p.url ? 'text-fg ring-faint' : 'text-dim ring-line-2 hover:text-fg'}`}>{p.name}</button>
+          ))}
+        </div>
+        <input value={url} onChange={(e) => { setUrl(e.target.value); setState('idle'); }} placeholder="http://localhost:11434/v1" spellCheck={false} className={field} />
+      </>}
+      <input autoFocus={or} type="password" value={key} onChange={(e) => { setKey(e.target.value); setState('idle'); }} onKeyDown={(e) => e.key === 'Enter' && go()}
+        placeholder={or ? 'sk-or-v1-…' : 'API key (if the server needs one)'} spellCheck={false} className={field} />
       {state !== 'idle' && state !== 'checking' && <div className="text-[12px] text-red-300">{state}</div>}
-      <button onClick={go} disabled={!key.trim() || state === 'checking'}
+      <button onClick={go} disabled={!ok || state === 'checking'}
         className="flex h-9 items-center justify-center gap-2 rounded-lg bg-accent font-semibold text-on-accent transition-[background-color,transform] duration-100 hover:bg-accent-2 active:scale-[0.98] disabled:opacity-40">
         {state === 'checking' ? <><Spinner />Checking…</> : 'Connect'}
       </button>
-      <p className="text-[12px] leading-relaxed text-faint">
-        Create a key at <span className="select-text text-dim">openrouter.ai/keys</span>. It is stored only on this computer and sent only to OpenRouter.
-      </p>
+      <p className="text-[12px] leading-relaxed text-faint">{or
+        ? <>Create a key at <span className="select-text text-dim">openrouter.ai/keys</span>. It is stored only on this computer and sent only to OpenRouter.</>
+        : 'The key is stored only on this computer and sent only to this address. Pick a model that supports tool calling; one that can see images works best.'}</p>
     </div>
   );
 }
@@ -160,8 +179,8 @@ function ModelPicker() {
   const [open, setOpen] = useState(false);
   const [models, setModels] = useState<ModelInfo[] | null>(null);
   const [q, setQ] = useState('');
-  useEffect(() => { if (open && !models) listModels(cfg.key).then(setModels).catch(() => setModels([])); }, [open, models, cfg.key]);
-  const best = useMemo(() => (models ? pickBest(models) : undefined), [models]);
+  useEffect(() => { if (open && !models) listModels(cfg).then(setModels).catch(() => setModels([])); }, [open, models, cfg]);
+  const best = useMemo(() => (models ? (cfg.provider === 'openrouter' ? pickBest(models) : models.find((m) => m.vision) ?? models[0]) : undefined), [models, cfg.provider]);
   const shown = useMemo(() => (models ?? []).filter((m) => (m.name + m.id).toLowerCase().includes(q.toLowerCase()))
     .sort((a, b) => b.created - a.created).slice(0, 60), [models, q]);
   const current = cfg.model === 'auto' ? `Auto${modelName ? ` · ${modelName}` : ''}` : (models?.find((m) => m.id === cfg.model)?.name ?? cfg.model.split('/').pop());
@@ -182,7 +201,7 @@ function ModelPicker() {
             <ModelRow active={cfg.model === 'auto'} onClick={() => choose('auto')} title="Auto" sub={best ? `Best available: ${best.name}` : 'Picks the strongest model with vision and tools'} />
             {!models && <div className="flex items-center gap-2 px-2.5 py-2 text-faint"><Spinner />Loading models…</div>}
             {shown.map((m) => <ModelRow key={m.id} active={cfg.model === m.id} onClick={() => choose(m.id)} title={m.name}
-              sub={`${m.vision ? 'Vision · ' : ''}${Math.round(m.ctx / 1000)}k · ${m.price ? `$${m.price.toFixed(2)}/M in` : 'free'}`} />)}
+              sub={[m.vision && 'Vision', m.ctx && `${Math.round(m.ctx / 1000)}k`, cfg.provider === 'openrouter' && (m.price ? `$${m.price.toFixed(2)}/M in` : 'free')].filter(Boolean).join(' · ') || m.id} />)}
           </div>
         </div>
       </>}
@@ -243,7 +262,7 @@ function Composer() {
         <div className="flex items-center gap-0.5 px-1.5 pb-1.5">
           <button title="Attach images" onClick={async () => addFiles(await pickFiles('image/*'))} className="grid h-7 w-7 place-items-center rounded-md text-faint hover:bg-panel-3 hover:text-fg"><Paperclip className="h-3.5 w-3.5" /></button>
           <Chip on={canvas && hasDoc} disabled={!hasDoc} onClick={() => setCanvas(!canvas)} title="Send a picture of the canvas with your message"><ImageIcon className="h-3 w-3" />Canvas</Chip>
-          <Chip on={cfg.web} onClick={() => setCfg({ web: !cfg.web })} title="Let the model search the web (uses extra credits)"><Globe className="h-3 w-3" />Web</Chip>
+          {canGenerate(cfg) && <Chip on={cfg.web} onClick={() => setCfg({ web: !cfg.web })} title="Let the model search the web (uses extra credits)"><Globe className="h-3 w-3" />Web</Chip>}
           <ModelPicker />
           <div className="flex-1" />
           {busy
@@ -292,11 +311,11 @@ export default function AIPanel() {
       <div onPointerDown={resize} className="absolute -left-1 top-0 z-10 h-full w-2 cursor-col-resize" />
       <header className="flex h-10 shrink-0 items-center gap-1 border-b border-line pl-3.5 pr-1.5">
         <span className="flex-1 truncate font-medium">{turns.length ? (turns[0].text || 'Image').slice(0, 40) : 'Assistant'}</span>
-        {cfg.key && <button title="New chat" onClick={newChat} className="grid h-7 w-7 place-items-center rounded-md text-faint hover:bg-panel-2 hover:text-fg"><Plus className="h-4 w-4" /></button>}
-        {cfg.key && <button title="Disconnect key" onClick={() => { newChat(); setCfg({ key: '' }); }} className="grid h-7 w-7 place-items-center rounded-md text-faint hover:bg-panel-2 hover:text-fg"><LogOut className="h-3.5 w-3.5" /></button>}
+        {cfg.connected && <button title="New chat" onClick={newChat} className="grid h-7 w-7 place-items-center rounded-md text-faint hover:bg-panel-2 hover:text-fg"><Plus className="h-4 w-4" /></button>}
+        {cfg.connected && <button title="Disconnect" onClick={() => { newChat(); setCfg({ key: '', connected: false }); }} className="grid h-7 w-7 place-items-center rounded-md text-faint hover:bg-panel-2 hover:text-fg"><LogOut className="h-3.5 w-3.5" /></button>}
         <button title="Close (Ctrl+K)" onClick={close} className="grid h-7 w-7 place-items-center rounded-md text-faint hover:bg-panel-2 hover:text-fg"><X className="h-4 w-4" /></button>
       </header>
-      {!cfg.key ? <Connect /> : <>
+      {!cfg.connected ? <Connect /> : <>
         <div ref={list} onScroll={(e) => { const el = e.currentTarget; setPinned(el.scrollHeight - el.scrollTop - el.clientHeight < 40); }}
           className="relative min-h-0 flex-1 overflow-y-auto px-4 py-4">
           {!turns.length ? (

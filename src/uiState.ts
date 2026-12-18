@@ -4,7 +4,8 @@ import { settings } from './settings';
 /** View/UI state shared by the renderer, menus and panels. */
 export type DialogKind =
   | null | 'new' | 'settings' | 'export' | 'resize' | 'canvasSize' | 'shortcuts' | 'about'
-  | { prompt: 'feather' | 'expand' | 'contract' | 'smooth' | 'colorRange' };
+  | { prompt: 'feather' | 'expand' | 'contract' | 'smooth' | 'colorRange' }
+  | { fx: number };
 
 interface UIState {
   dialog: DialogKind;

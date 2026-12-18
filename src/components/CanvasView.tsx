@@ -11,6 +11,11 @@ import { openFiles, placeFiles } from '../engine/io';
 import { useEditor, brushFor } from '../store';
 import { useUI, ui } from '../uiState';
 import { placeProjectAsset } from './AssetsPanel';
+import { useMenu } from './Menu';
+import { TextEditorOverlay } from './TextTools';
+import { placeHit } from '../ai/tools';
+import { objectMenu } from './objectMenu';
+import { selectAt, pickLayer } from '../engine/objects';
 
 export const keys = { space: false };
 const SNAPPED = new Set(['marquee', 'ellipse', 'crop', 'polygon', 'move']);
@@ -191,7 +196,7 @@ export default function CanvasView() {
 
   const cursor = tool === 'hand' || tool === 'adjust' || tool === 'transform' ? 'grab'
     : tool === 'move' ? 'move' : tool === 'zoom' ? 'zoom-in'
-    : ['crop', 'marquee', 'ellipse', 'lasso', 'polygon', 'magnetic', 'wand'].includes(tool) ? 'crosshair' : tool === 'face' ? 'pointer'
+    : tool === 'text' ? 'text' : ['crop', 'marquee', 'ellipse', 'lasso', 'polygon', 'magnetic', 'wand'].includes(tool) ? 'crosshair' : tool === 'face' ? 'pointer'
     : brushFor(tool) ? 'none' : 'default';
 
   return (
@@ -206,12 +211,27 @@ export default function CanvasView() {
         depth.current = 0; setDragging(false);
         const id = e.dataTransfer.getData('text/ilab-project');
         if (id) { placeProjectAsset(id); return; }
+        const hit = e.dataTransfer.getData('text/westedit-hit');
+        if (hit && useEditor.getState().hasDoc) {
+          const r = cv.current!.getBoundingClientRect();
+          placeHit(JSON.parse(hit), screenToDoc(e.clientX - r.left, e.clientY - r.top)).catch((err) => useEditor.getState().set({ status: (err as Error).message }));
+          return;
+        }
         const files = [...e.dataTransfer.files];
         // with a document open, dropped images are placed as layers; hold Alt to open them as new documents
         if (useEditor.getState().hasDoc && !e.altKey) flyIn(wrap.current!, files); else openFiles(files);
       }}
     >
-      <canvas ref={cv} className="absolute inset-0 touch-none" style={{ cursor }} />
+      <canvas ref={cv} className="absolute inset-0 touch-none" style={{ cursor }}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          if (!doc.width) return;
+          const r = cv.current!.getBoundingClientRect(), p = screenToDoc(e.clientX - r.left, e.clientY - r.top);
+          const hit = pickLayer(p.x, p.y);
+          if (hit) selectAt(p.x, p.y);
+          useMenu.getState().open(e.clientX, e.clientY, objectMenu(hit));
+        }} />
+      <TextEditorOverlay />
       {dragging && (
         <div className="drop-zone">
           <div className="flex flex-col items-center gap-2 text-center">

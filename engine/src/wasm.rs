@@ -159,6 +159,22 @@ pub unsafe extern "C" fn box_blur(px: *mut u8, w: usize, h: usize, radius: usize
     filters::box_blur(sm(px, w * h * 4), w, h, radius, passes);
 }
 
+#[no_mangle]
+pub unsafe extern "C" fn fx(
+    px: *mut u8,
+    w: usize,
+    h: usize,
+    kind: u32,
+    a: f32,
+    b: f32,
+    c: f32,
+    mask: *const u8,
+) {
+    if let Some(k) = crate::fx::Fx::from_u32(kind) {
+        crate::fx::apply(sm(px, w * h * 4), w, h, k, a, b, c, opt(mask, w * h));
+    }
+}
+
 // ---------------------------------------------------------------- selection
 
 #[no_mangle]
@@ -256,21 +272,58 @@ pub unsafe extern "C" fn sel_snap(
     o[1] = b;
 }
 
-/// Face reshape: `params` = 22 f32 (see face::Face::from_params). Writes the result into `dst`.
+/// Moving-least-squares warp: `pts` = n × (px, py, qx, qy). Writes into `dst`.
 #[no_mangle]
-pub unsafe extern "C" fn face_warp(
+pub unsafe extern "C" fn mls_warp(
     src: *const u8,
     dst: *mut u8,
     w: usize,
     h: usize,
-    params: *const f32,
+    pts: *const f32,
+    n: usize,
+    reach: f32,
 ) {
-    let n = w * h * 4;
-    let p = std::slice::from_raw_parts(params, 22);
-    crate::face::Face::from_params(p).apply(
-        std::slice::from_raw_parts(src, n),
-        std::slice::from_raw_parts_mut(dst, n),
+    let len = w * h * 4;
+    crate::mls::warp(
+        std::slice::from_raw_parts(src, len),
+        std::slice::from_raw_parts_mut(dst, len),
         w,
         h,
+        std::slice::from_raw_parts(pts, n * 4),
+        reach,
     );
+}
+
+static mut GIF_OUT: Vec<u8> = Vec::new();
+
+/// Encode `n` RGBA frames to a GIF. Returns a pointer to the bytes; `gif_len` gives the length.
+/// The buffer stays valid until the next call.
+#[no_mangle]
+pub unsafe extern "C" fn gif_encode(
+    px: *const u8,
+    w: u32,
+    h: u32,
+    n: usize,
+    delay_cs: u32,
+    loops: u32,
+    speed: i32,
+) -> *const u8 {
+    let rgba = std::slice::from_raw_parts(px, w as usize * h as usize * 4 * n);
+    let out = crate::gifenc::encode(
+        rgba,
+        w as u16,
+        h as u16,
+        n,
+        delay_cs as u16,
+        loops as u16,
+        speed,
+    );
+    let slot = &mut *std::ptr::addr_of_mut!(GIF_OUT);
+    *slot = out;
+    slot.as_ptr()
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn gif_len() -> usize {
+    (*std::ptr::addr_of!(GIF_OUT)).len()
 }

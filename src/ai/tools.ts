@@ -1,7 +1,7 @@
 import { doc, createLayer, pushHistory, changed, composite, activeLayer, setLayerProps, deleteLayer, undo, BLENDS, type Blend } from '../engine/doc';
 import { applyAdjustments } from '../engine/adjust';
 import { useEditor, DEFAULT_ADJUST, type AdjustParams } from '../store';
-import { generateImage } from './openrouter';
+import { generateImage, type AIConfig } from './provider';
 
 /**
  * What the assistant can do in the editor. Every change goes through the normal
@@ -85,9 +85,19 @@ function findLayer(ref: string) {
 
 const hitCache = new Map<string, ImageHit>();
 
+/** Place a library result as a new layer (used by the Library panel and drag-and-drop). */
+export async function placeHit(hit: ImageHit, at?: { x: number; y: number }) {
+  hitCache.set(hit.id, hit);
+  const ctl = new AbortController();
+  const fit = Math.min(1, doc.width / Math.max(1, hit.w || doc.width), doc.height / Math.max(1, hit.h || doc.height)) * 0.8;
+  const args: Record<string, unknown> = { id: hit.id };
+  if (at && hit.w && hit.h) { const w = hit.w * fit, h = hit.h * fit; Object.assign(args, { width: w, x: at.x - w / 2, y: at.y - h / 2 }); }
+  return runTool('add_image', args, null, ctl.signal);
+}
+
 // ---------------------------------------------------------------- run
 
-export async function runTool(name: string, a: any, key: string, signal: AbortSignal): Promise<ToolOutput> {
+export async function runTool(name: string, a: any, cfg: AIConfig | null, signal: AbortSignal): Promise<ToolOutput> {
   switch (name) {
     case 'get_document': {
       needDoc();
@@ -159,7 +169,7 @@ export async function runTool(name: string, a: any, key: string, signal: AbortSi
     }
     case 'generate_image': {
       needDoc();
-      const url = await generateImage(key, String(a.prompt), signal);
+      const url = await generateImage(cfg!, String(a.prompt), signal);
       const bmp = await loadBitmap(url, signal);
       const fit = Math.min(doc.width / bmp.width, doc.height / bmp.height);
       const w = bmp.width * fit, h = bmp.height * fit;

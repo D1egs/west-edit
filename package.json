@@ -1,7 +1,7 @@
 {
   "name": "west-edit",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -17,6 +17,7 @@
     "@tauri-apps/plugin-fs": "^2.8.0",
     "idb-keyval": "^6.3.0",
     "lucide-react": "^1.94.0",
+    "mp4-muxer": "^5.2.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "zustand": "^5.1.0"

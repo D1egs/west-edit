@@ -1,5 +1,5 @@
 import { faceDown, faceMove, faceUp } from './face';
-import { doc, activeLayer, pushHistory, changed, markDirty, makeCanvas, type Layer } from './doc';
+import { doc, activeLayer, pushHistory, changed, markDirty, makeCanvas, setActive, rasterize, type Layer } from './doc';
 import { preview, view } from './view';
 import { brushTip, falloff } from './mask';
 import { settings as prefs } from '../settings';
@@ -7,7 +7,9 @@ import { settings as prefs } from '../settings';
 /** Latest pen pressure (1 for mouse and touch). */
 export const pen = { pressure: 1 };
 import { liquifyDab, liquifyAdopt } from './liquify';
-import { translateLayer, applyCrop } from './transform';
+import { translateLayer, applyCrop, transformObject } from './transform';
+import { textAt, addTextLayer, defaultText } from './text';
+import { contentBounds, hitHandle, selectAt, type Handle, type Box } from './objects';
 import { useEditor, type ToolId, type Rect } from '../store';
 import { isSelectTool, selectDown, selectMove, selectUp } from './selectTools';
 import { clipToSelection, maskBuffer } from './selection';
@@ -37,7 +39,7 @@ let stroke: Stroke | null = null;
 let cloneSrc: { x: number; y: number } | null = null;
 let cloneOffset: { x: number; y: number } | null = null; // aligned mode: fixed source - target
 let crop: { mode: 'new' | 'move' | 'resize'; ox: number; oy: number; rect: Rect; handle?: string } | null = null;
-let moveStart: { x: number; y: number } | null = null;
+let moveStart: { x: number; y: number; handle: Handle; box: Box | null } | null = null;
 
 const settings = () => {
   const s = useEditor.getState();
@@ -66,6 +68,14 @@ export function toolDown(x: number, y: number, alt: boolean, shift = false): str
     faceActive = true;
     return;
   }
+  if (tool === 'text') {
+    if (!doc.width) return;
+    const hit = textAt(x, y);
+    const l = hit ?? addTextLayer(x, y - defaultText(x, y).size * 0.6);
+    if (hit) setActive(hit.id);
+    useEditor.getState().set({ editingText: l.id });
+    return 'Type your text. Esc or click outside to finish.';
+  }
   if (isSelectTool(tool)) {
     if (!doc.width) return;
     selecting = true;
@@ -75,9 +85,18 @@ export function toolDown(x: number, y: number, alt: boolean, shift = false): str
   const layer = activeLayer();
   if (!layer) return;
   if (tool === 'move') {
-    if (!layer.visible) return 'Layer is hidden';
-    moveStart = { x, y };
-    preview.move = { layerId: layer.id, dx: 0, dy: 0 };
+    // handles of the current object win; otherwise pick whatever is under the pointer
+    let target = layer, box = layer.visible ? contentBounds(layer) : null;
+    let handle: Handle | null = box ? hitHandle(box, x, y, view.zoom) : null;
+    if (!handle || handle === 'body') {
+      const picked = alt ? layer : selectAt(x, y);
+      if (picked && picked !== layer) { target = picked; box = contentBounds(picked); }
+      handle = 'body';
+    }
+    if (!target.visible) return 'Layer is hidden';
+    const cx = box ? box.x + box.w / 2 : doc.width / 2, cy = box ? box.y + box.h / 2 : doc.height / 2;
+    moveStart = { x, y, handle, box };
+    preview.move = { layerId: target.id, dx: 0, dy: 0, scale: 1, angle: 0, cx, cy };
     return;
   }
   if (!b) return;
@@ -90,6 +109,7 @@ export function toolDown(x: number, y: number, alt: boolean, shift = false): str
   }
 
   pushHistory(tool, [layer.id]);
+  rasterize(layer);
   stroke = { tool, layer, last: { x, y }, start: { x, y }, carry: 0 };
 
   if (tool === 'brush' || tool === 'eraser' || tool === 'clone') {
@@ -125,11 +145,19 @@ export function toolDown(x: number, y: number, alt: boolean, shift = false): str
 
 export function toolMove(x: number, y: number, shift = false) {
   if (crop) return cropMove(x, y);
-  if (faceActive) return faceMove(x, y);
+  if (faceActive) return faceMove(x, y, useEditor.getState().faceMirror);
   if (isSelectTool(useEditor.getState().tool)) return selectMove(x, y, shift);
   if (moveStart && preview.move) {
-    preview.move.dx = Math.round(x - moveStart.x);
-    preview.move.dy = Math.round(y - moveStart.y);
+    const m = preview.move, { handle, box } = moveStart;
+    if (handle === 'body' || !box) { m.dx = Math.round(x - moveStart.x); m.dy = Math.round(y - moveStart.y); }
+    else if (handle === 'rot') {
+      let a = Math.atan2(y - m.cy, x - m.cx) + Math.PI / 2;
+      if (shift) a = Math.round(a / (Math.PI / 12)) * (Math.PI / 12); // 15° steps
+      m.angle = a;
+    } else {
+      const d0 = Math.hypot(moveStart.x - m.cx, moveStart.y - m.cy) || 1;
+      m.scale = Math.max(0.02, Math.hypot(x - m.cx, y - m.cy) / d0);
+    }
     markDirty();
     return;
   }
@@ -159,9 +187,10 @@ export function toolUp() {
   if (faceActive) { faceActive = false; faceUp(); return; }
   if (selecting) { selecting = false; selectUp(); return; }
   if (moveStart && preview.move) {
-    const { layerId, dx, dy } = preview.move;
+    const m = preview.move;
     preview.move = null; moveStart = null;
-    if (dx || dy) translateLayer(layerId, dx, dy);
+    if (m.scale !== 1 || m.angle) transformObject(m);
+    else if (m.dx || m.dy) translateLayer(m.layerId, m.dx, m.dy);
     else markDirty();
     return;
   }
