@@ -1,0 +1,23 @@
+# dependencies and build output
+node_modules/
+dist/
+engine/target/
+src-tauri/target/
+src-tauri/gen/
+desktop-build/
+*.tsbuildinfo
+
+# editor and OS files
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+
+# local secrets and tool state
+.env
+.env.*
+.claude/settings.local.json
+
+# local Claude Code config
+.claude/
