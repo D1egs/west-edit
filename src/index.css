@@ -80,3 +80,20 @@ h1, h2, .font-display { font-family: var(--font-display); letter-spacing: -0.015
 
 .app-in { animation: app-in 250ms var(--ease-out) both; }
 @keyframes app-in { from { opacity: 0; transform: scale(.99); } to { opacity: 1; transform: none; } }
+
+/* Drag preview (DragGhost) */
+.ghost-card { overflow: hidden; border-radius: 12px; background: var(--color-panel-2); color: var(--color-fg);
+  box-shadow: 0 0 0 1px rgba(255,255,255,.14), 0 18px 40px rgba(0,0,0,.55), 0 4px 10px rgba(0,0,0,.35); }
+.ghost-hand { color: #fff; filter: drop-shadow(0 2px 3px rgba(0,0,0,.6)); }
+.ghost-hand svg { fill: #111; }
+.ghost-out { opacity: 0; transition: opacity 180ms var(--ease-in); }
+
+/* After the launch screen the interface assembles itself once. */
+.enter-top { animation: enter-top 420ms var(--ease-out-expo) 80ms both; }
+.enter-left { animation: enter-left 480ms var(--ease-out-expo) 140ms both; }
+.enter-right { animation: enter-right 480ms var(--ease-out-expo) 180ms both; }
+.enter-up { animation: enter-up 520ms var(--ease-out-expo) 220ms both; }
+@keyframes enter-top { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: none; } }
+@keyframes enter-left { from { opacity: 0; transform: translateX(-16px); } to { opacity: 1; transform: none; } }
+@keyframes enter-right { from { opacity: 0; transform: translateX(16px); } to { opacity: 1; transform: none; } }
+@keyframes enter-up { from { opacity: 0; transform: translateY(14px) scale(.99); } to { opacity: 1; transform: none; } }

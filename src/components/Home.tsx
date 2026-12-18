@@ -25,6 +25,8 @@ const ago = (t: number) => {
   return new Date(t).toLocaleDateString();
 };
 
+let entered = false;
+
 export default function HomeScreen() {
   const { projects, folders, tabs, lastTabs } = useWorkspace();
   const [section, setSection] = useState<Section>({ kind: 'recent' });
@@ -35,6 +37,7 @@ export default function HomeScreen() {
   const [rename, setRename] = useState<ProjectMeta | null>(null);
   const [folderDlg, setFolderDlg] = useState(false);
   const [dropping, setDropping] = useState(false);
+  const [first] = useState(() => { const f = !entered; entered = true; return f; }); // assemble once per launch
   // cards rise in on first view only, never on search or sort
   const [intro, setIntro] = useState(true);
   useEffect(() => { const t = setTimeout(() => setIntro(false), 700); return () => clearTimeout(t); }, []);
@@ -83,7 +86,7 @@ export default function HomeScreen() {
       onDrop={(e) => { e.preventDefault(); setDropping(false); doImport([...e.dataTransfer.files]); }}
     >
       {/* sidebar */}
-      <aside className="flex w-[232px] shrink-0 flex-col border-r border-line bg-panel">
+      <aside className={`${first ? 'enter-left' : ''} flex w-[232px] shrink-0 flex-col border-r border-line bg-panel`}>
         <div className="flex h-16 items-center gap-3 px-5">
           <Logo size={28} />
           <span className="font-display text-[15px] font-semibold">West Edit</span>
@@ -117,7 +120,7 @@ export default function HomeScreen() {
       </aside>
 
       {/* main */}
-      <main className="relative flex min-w-0 flex-1 flex-col">
+      <main className={`${first ? 'enter-up' : ''} relative flex min-w-0 flex-1 flex-col`}>
         <header className="flex h-16 shrink-0 items-center gap-3 px-10">
           <h1 className="text-[22px] font-semibold">{title}</h1>
           <div className="ml-auto flex h-9 w-80 items-center gap-2.5 rounded-lg border border-line-2 bg-panel px-3 transition-colors focus-within:border-faint">

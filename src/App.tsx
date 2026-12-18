@@ -11,6 +11,7 @@ import { lazy, Suspense } from 'react';
 const Dialogs = lazy(() => import('./components/Dialogs')); // rarely needed: loaded on first dialog
 const AIPanel = lazy(() => import('./components/AIPanel'));  // loaded the first time the assistant opens
 import { splashProgress, splashDone } from './splash';
+import DragGhost from './components/DragGhost';
 import Logo from './components/Logo';
 import { useEditor } from './store';
 import { useUI } from './uiState';
@@ -73,6 +74,10 @@ export default function App() {
   const tool = useEditor((s) => s.tool);
   const ui = useUI();
   useShortcuts();
+  // the editor assembles itself the first time it appears in a session
+  const [entered, setEntered] = useState(false);
+  const enter = view === 'editor' && !entered;
+  useEffect(() => { if (view === 'editor' && !entered) { const t = setTimeout(() => setEntered(true), 900); return () => clearTimeout(t); } }, [view, entered]);
 
   useEffect(() => {
     let n = 0;
@@ -100,21 +105,21 @@ export default function App() {
   return (
     <div className="app-in flex h-full flex-col" onContextMenu={(e) => e.preventDefault()}>
       {view === 'home' ? <Home /> : (<>
-        <MenuBar />
-        <TopBar />
+        <div className={enter ? 'enter-top' : ''}><MenuBar /><TopBar /></div>
         <div className="flex min-h-0 flex-1">
-          <Toolbar />
+          <div className={`flex ${enter ? 'enter-left' : ''}`}><Toolbar /></div>
           {ui.panels.assets && <AssetsPanel />}
           <div className="flex min-w-0 flex-1 flex-col">
             <DocTabs />
             <CanvasView />
           </div>
-          {ui.panels.right && <RightPanel />}
+          {ui.panels.right && <div className={`flex ${enter ? 'enter-right' : ''}`}><RightPanel /></div>}
           {ui.panels.ai && <Suspense fallback={null}><AIPanel /></Suspense>}
         </div>
         <StatusBar />
       </>)}
       <Suspense fallback={null}><DialogsWhenOpen /></Suspense>
+      <DragGhost />
     </div>
   );
 }
