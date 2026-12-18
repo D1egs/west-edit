@@ -80,7 +80,6 @@ Get the latest version from **[Releases](https://github.com/D1egs/west-edit/rele
 |---|---|---|
 | Windows 10 / 11 | `West.Edit_x.y.z_x64-setup.exe` | Not code-signed yet: SmartScreen may warn, choose **More info → Run anyway**. |
 | macOS 11+ (Apple silicon) | `West.Edit_x.y.z_aarch64.dmg` | Not notarized yet: right-click the app and choose **Open** the first time. |
-| macOS 11+ (Intel) | `West.Edit_x.y.z_x64.dmg` | Same as above. |
 | Linux | `.deb`, `.rpm` or `.AppImage` | Needs WebKitGTK 4.1 (preinstalled on current Ubuntu, Fedora and Debian). |
 
 Each platform uses the system's own web view (WebView2, WKWebView, WebKitGTK), so nothing like a bundled Chromium is shipped.

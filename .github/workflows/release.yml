@@ -55,7 +55,7 @@ jobs:
           releaseName: West Edit v__VERSION__
           releaseBody: |
             **Windows:** download the `x64-setup.exe`.
-            **macOS:** `aarch64.dmg` for Apple silicon, `x64.dmg` for Intel. The app is not notarized yet: right-click it and choose Open the first time.
+            **macOS:** `aarch64.dmg` for Apple silicon Macs (Intel Macs are not supported yet). The app is not notarized yet: right-click it and choose Open the first time.
             **Linux:** `.deb` (Debian, Ubuntu), `.rpm` (Fedora) or `.AppImage` (any distribution).
 
             See CHANGELOG.md for what changed.
