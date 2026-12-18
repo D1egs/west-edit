@@ -85,31 +85,30 @@ function Presets() {
   const isCur = (p: BrushPreset) => p.size === b.size && p.hardness === b.hardness && p.opacity === b.opacity && p.flow === b.flow && p.spacing === b.spacing;
   return (
     <div className="flex flex-col gap-1.5">
-      <div className="grid grid-cols-2 gap-1">
+      <div className="grid grid-cols-5 gap-1">
         {all.map((p) => (
           <div key={p.id} className="group relative">
-            <button onClick={() => applyPreset(p)} title={`${p.size}px · hardness ${Math.round(p.hardness * 100)}% · flow ${Math.round(p.flow * 100)}%`}
-              className={`flex h-10 w-full items-center gap-2 rounded-lg border px-2 text-left transition-colors ${isCur(p) ? 'border-line-2 bg-panel-3' : 'border-transparent hover:bg-panel-2'}`}>
-              <span className="grid h-6 w-6 shrink-0 place-items-center">
+            <button onClick={() => applyPreset(p)} title={`${p.name} · ${p.size}px · hardness ${Math.round(p.hardness * 100)}% · flow ${Math.round(p.flow * 100)}%`}
+              className={`flex aspect-square w-full flex-col items-center justify-center gap-0.5 rounded-md transition-colors ${isCur(p) ? 'bg-panel-3 ring-1 ring-line-2' : 'hover:bg-panel-2'}`}>
+              <span className="grid h-6 place-items-center">
                 <span className="rounded-full bg-fg" style={{
-                  width: 6 + Math.min(16, Math.log2(p.size + 1) * 2.4), height: 6 + Math.min(16, Math.log2(p.size + 1) * 2.4),
+                  width: 4 + Math.min(18, Math.log2(p.size + 1) * 2.6), height: 4 + Math.min(18, Math.log2(p.size + 1) * 2.6),
                   opacity: 0.35 + p.opacity * p.flow * 0.65,
                   filter: `blur(${(1 - p.hardness) * 2.5}px)`,
                 }} />
               </span>
-              <span className="min-w-0">
-                <span className="block truncate text-[12.5px]">{p.name}</span>
-                <span className="block text-[11px] text-faint">{p.size} px</span>
-              </span>
+              <span className="text-[10.5px] tabular-nums text-faint">{p.size}</span>
             </button>
             {!p.builtin && (
               <button title="Delete preset" onClick={() => deletePreset(p.id)}
-                className="absolute right-1 top-1 hidden h-5 w-5 place-items-center rounded text-faint hover:text-fg group-hover:grid"><X className="h-3 w-3" /></button>
+                className="absolute -right-1 -top-1 hidden h-4 w-4 place-items-center rounded-full bg-panel-3 text-faint ring-1 ring-line-2 hover:text-fg group-hover:grid"><X className="h-2.5 w-2.5" /></button>
             )}
           </div>
         ))}
+        <button onClick={() => setNaming(true)} title="Save current settings as a preset"
+          className="grid aspect-square w-full place-items-center rounded-md text-faint ring-1 ring-inset ring-line-2 transition-colors hover:text-fg"><Plus className="h-3.5 w-3.5" /></button>
       </div>
-      <Btn onClick={() => setNaming(true)}><Plus className="h-3.5 w-3.5" />Save current as preset</Btn>
+      <div className="truncate text-[11.5px] text-faint">{all.find(isCur)?.name ?? 'Custom'}</div>
       {naming && <PromptDialog title="Save brush preset" initial={`Brush ${presets.length + 1}`} onClose={() => setNaming(false)} onSubmit={(v) => v.trim() && savePreset(v.trim())} />}
     </div>
   );

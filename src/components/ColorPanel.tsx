@@ -50,13 +50,13 @@ export default function ColorPanel() {
       </div>
       {tab === 'color' ? (
         <div className="flex gap-2.5">
-          <div ref={sv} className="relative h-32 flex-1 cursor-crosshair rounded-md"
+          <div ref={sv} className="relative h-24 flex-1 cursor-crosshair rounded-[4px]"
             style={{ background: `linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, hsl(${hsv[0]} 100% 50%))` }}
             onPointerDown={(e) => drag(e, sv.current!, (x, y) => update([hsv[0], x, 1 - y]))}>
             <div className="pointer-events-none absolute h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-[0_0_0_1px_rgba(0,0,0,.5)]"
               style={{ left: `${hsv[1] * 100}%`, top: `${(1 - hsv[2]) * 100}%` }} />
           </div>
-          <div ref={hue} className="relative w-3 cursor-ns-resize rounded-md"
+          <div ref={hue} className="relative w-2.5 cursor-ns-resize rounded-[4px]"
             style={{ background: 'linear-gradient(to bottom, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00)' }}
             onPointerDown={(e) => drag(e, hue.current!, (_x, y) => update([y * 360, hsv[1], hsv[2]]))}>
             <div className="pointer-events-none absolute -left-0.5 -right-0.5 h-1.5 -translate-y-1/2 rounded-sm border border-white shadow" style={{ top: `${(hsv[0] / 360) * 100}%` }} />
