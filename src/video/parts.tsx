@@ -1,6 +1,6 @@
 import { useRef, type ReactNode } from 'react';
 import type { Project } from './types';
-import { begin, live } from './store';
+import { begin, live, settle } from './store';
 
 export const fmt = (t: number, fps = 30) => {
   const s = Math.max(0, t);
@@ -16,7 +16,7 @@ export function useGesture() {
   const open = useRef(false);
   return {
     change(fn: (p: Project) => void) { if (!open.current) { begin(); open.current = true; } live(fn); },
-    commit() { open.current = false; },
+    commit() { if (open.current) settle(); open.current = false; },
   };
 }
 
@@ -39,5 +39,9 @@ export function Field({ label, children }: { label: string; children: ReactNode 
     </label>
   );
 }
+
+/** Drag payload for transitions, filters and effects dropped onto a clip. */
+export const FX_MIME = 'application/x-westedit-fx';
+export interface FxDrag { kind: 'transition' | 'filter' | 'effect'; id: string }
 
 export const inputCls = 'h-8 w-full rounded-md border border-line-2 bg-bg px-2.5 text-[12.5px] text-fg outline-none focus:border-faint';

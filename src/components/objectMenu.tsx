@@ -1,12 +1,12 @@
 import { Copy, ClipboardPaste, CopyPlus, Trash2, ArrowUp, ArrowDown, ChevronsUp, ChevronsDown, FlipHorizontal2, FlipVertical2, RotateCw, Maximize, Crosshair, Layers, Blend, Sparkles, MessageSquare, Download, Merge, Eye, EyeOff, Scan } from 'lucide-react';
 import { doc, BLENDS, setLayerProps, type Layer } from '../engine/doc';
-import { COMMANDS } from '../engine/commands';
+import { FILTER_GROUPS } from '../engine/commands';
 import { useUI } from '../uiState';
 import { cmd, type MenuItem } from './Menu';
 
 /** Right-click menu for an object (a layer's content), used on the canvas and the layers list. */
 export function objectMenu(l: Layer | undefined): MenuItem[] {
-  const filters = Object.values(COMMANDS).filter((c) => c.id.startsWith('filter.')).map((c) => cmd(c.id, undefined));
+  const filters: MenuItem[] = [cmd('filter.gallery', undefined), { sep: true }, ...FILTER_GROUPS.map((g) => ({ label: g.name, items: g.items.map((id) => cmd(id, undefined)) }))];
   if (!l) return [cmd('edit.paste', <ClipboardPaste />), { sep: true }, cmd('layer.new', <Layers />), cmd('select.all', <Scan />)];
   return [
     cmd('edit.copy', <Copy />, 'Copy'),

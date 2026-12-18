@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type { Media, Project } from './types';
-import { newProject, clamp, projectDuration } from './model';
-import { fetchRemote, registerBlob, rt, kindOf } from './media';
+import { newProject, clamp, projectDuration, compactMain } from './model';
+import { fetchRemote, registerBlob, rt, kindOf, onMediaUpdate } from './media';
 
 const HISTORY = 200;
 
@@ -17,10 +17,13 @@ interface VideoState {
   toast: string;
   /** bumps when runtime media changes so views re-read it */
   mediaRev: number;
+  /** main track closes gaps after edits */
+  magnet: boolean;
+  snap: boolean;
 }
 
 export const useVideo = create<VideoState>(() => ({
-  project: newProject(), past: [], future: [], sel: [], time: 0, playing: false, zoom: 80, toast: '', mediaRev: 0,
+  project: newProject(), past: [], future: [], sel: [], time: 0, playing: false, zoom: 80, toast: '', mediaRev: 0, magnet: true, snap: true,
 }));
 
 const get = useVideo.getState, set = useVideo.setState;
@@ -30,6 +33,7 @@ export function edit(fn: (p: Project) => void) {
   const { project, past } = get();
   const draft = structuredClone(project);
   fn(draft);
+  if (get().magnet) compactMain(draft);
   set({ project: draft, past: [...past.slice(-HISTORY + 1), project], future: [] });
 }
 
@@ -59,6 +63,7 @@ export function redo() {
 export function setTime(t: number) { set({ time: clamp(t, 0, Math.max(projectDuration(get().project), 0)) }); }
 export function select(ids: string[]) { set({ sel: ids }); }
 export function bumpMedia() { set({ mediaRev: get().mediaRev + 1 }); }
+onMediaUpdate(bumpMedia);
 
 let toastTimer = 0;
 export function toast(msg: string) {
@@ -112,4 +117,12 @@ export function abandon() {
 /** Start a fresh project in the Video or GIF workspace. */
 export function startProject(gif: boolean) {
   set({ project: newProject(gif), past: [], future: [], sel: [], time: 0, playing: false });
+}
+
+/** End of a gesture: apply the main-track magnet without a new history entry. */
+export function settle() {
+  if (!get().magnet) return;
+  const draft = structuredClone(get().project);
+  compactMain(draft);
+  set({ project: draft });
 }

@@ -14,8 +14,8 @@
 <link rel="icon" href="assets/logo.png" />
 <link rel="preload" href="assets/rye.woff2" as="font" type="font/woff2" crossorigin />
 <link rel="preload" href="assets/inter.woff2" as="font" type="font/woff2" crossorigin />
-<link rel="stylesheet" href="assets/site.css" />
-<script src="assets/site.js" defer></script>
+<link rel="stylesheet" href="assets/site.css?v=0.3.0b" />
+<script src="assets/site.js?v=0.3.0b" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -26,7 +26,7 @@
 </div></header>
 
 <main id="main">
-<section class="hero" id="top">
+<section class="hero" id="top" data-cur="liquify">
   <canvas id="field" aria-hidden="true"></canvas>
   <div class="copy">
     <h1 class="rise d1">Shape every pixel.</h1>
@@ -36,7 +36,7 @@
       <a class="btn" href="https://github.com/D1egs/west-edit"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-5-2"/></svg>View on GitHub</a>
     </div>
     <p class="meta rise d4"><span data-ver>v0.3.0</span><span>Free and open source</span><span>Windows, macOS, Linux</span></p>
-    <p class="hint rise d4">Move your cursor through the dots: they liquify, then heal. Psst: type <kbd>west</kbd>.</p>
+    <p class="hint rise d4">Move your cursor through the dots: they liquify, then heal. Click for a splash. Psst: type <kbd>west</kbd>.</p>
   </div>
   <figure class="shot rise d4"><img src="assets/editor.jpg" width="1280" height="800" alt="West Edit with a mountain photo open: tools on the left, colour, brush presets and layers on the right" /></figure>
 </section>
@@ -48,7 +48,7 @@
   <div><b>0 KB</b><span>uploaded. Your photos stay on your computer</span></div>
 </div></section>
 
-<section class="band" id="try"><div class="in">
+<section class="band" id="try" data-cur="brush"><div class="in">
   <div class="head reveal"><h2>Edit it right here.</h2><p>This is the real engine: the same Rust code as the app, compiled to WebAssembly and running in your browser. Paint, push pixels around, try a look, then compare.</p></div>
   <div class="ed reveal">
     <div class="ed-bar" role="toolbar" aria-label="Editor tools">
@@ -80,20 +80,24 @@
   </div>
 </div></section>
 
-<section class="band" id="tools"><div class="in">
-  <div class="head reveal"><h2>Pick them up.</h2><p>Grab a card and throw it around. Each one does what its tool does while you drag, and again when you let go.</p></div>
+<section class="band" id="tools" data-cur="grab"><div class="in">
+  <div class="head reveal"><span class="soon">Ten tools</span><h2>Pick them up.</h2><p>Grab a card by its text and throw it. Cards keep their momentum, bounce off each other and the edges, then find their way home. The picture on each card is a small working version of its tool: rub, draw, drag and slide on it.</p></div>
   <div class="table reveal">
-    <div class="card" style="--tilt:-1.5deg"><span class="ti"><svg class="ico" viewBox="0 0 24 24"><path d="M2 6c.6.5 1.2 1 2.5 1C7 7 7 5 9.5 5c2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/><path d="M2 12c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/><path d="M2 18c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/></svg></span><h3>Liquify</h3><p>Push, pull, pinch, twirl and expand. Restore is lossless, because the warp never touches the original pixels.</p></div>
-    <div class="card" style="--tilt:1deg"><span class="ti"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" x2="9.01" y1="9" y2="9"/><line x1="15" x2="15.01" y1="9" y2="9"/></svg></span><h3>Face reshape</h3><p>A 21-point face mesh and a side-profile mode with chin, jaw and midface sliders. You place the points; nothing is guessed.</p></div>
-    <div class="card" style="--tilt:-.5deg"><span class="ti"><svg class="ico" viewBox="0 0 24 24"><path d="M10 10.01h.01"/><path d="M10 14.01h.01"/><path d="M14 10.01h.01"/><path d="M14 14.01h.01"/><path d="M18 6v12"/><path d="M6 6v12"/><rect x="2" y="6" width="20" height="12" rx="2"/></svg></span><h3>Healing and clone</h3><p>Remove spots and stray objects. Clone aligned or fixed, plus smudge, dodge, burn and sponge.</p></div>
-    <div class="card" style="--tilt:1.5deg"><span class="ti"><svg class="ico" viewBox="0 0 24 24"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></svg></span><h3>Layers</h3><p>Blend modes, opacity, merge and reorder, with undo history that keeps an eye on memory.</p></div>
-    <div class="card" style="--tilt:-1deg"><span class="ti"><svg class="ico" viewBox="0 0 24 24"><path d="M5 3a2 2 0 0 0-2 2"/><path d="M19 3a2 2 0 0 1 2 2"/><path d="M21 19a2 2 0 0 1-2 2"/><path d="M5 21a2 2 0 0 1-2-2"/><path d="M9 3h1"/><path d="M9 21h1"/><path d="M14 3h1"/><path d="M14 21h1"/><path d="M3 9v1"/><path d="M21 9v1"/><path d="M3 14v1"/><path d="M21 14v1"/></svg></span><h3>Selections</h3><p>Marquee, lasso, magnetic lasso, magic wand and quick selection. Every tool respects them.</p></div>
-    <div class="card" style="--tilt:.5deg"><span class="ti"><svg class="ico" viewBox="0 0 24 24"><path d="M22 17a2 2 0 0 1-2 2H6.83a2 2 0 0 0-1.41.59l-2.2 2.2A.71.71 0 0 1 2 21.29V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/></svg></span><h3>Assistant</h3><p>Optional. Connect OpenRouter or any OpenAI-compatible server, even a local model, and ask in plain words: it finds photos, draws vector art and edits layers.</p></div>
+    <article class="card wide" data-fx="liquify" style="--tilt:-1deg"><div class="pad" aria-hidden="true"></div><div class="body"><h3><span class="ti"><svg class="ico" viewBox="0 0 24 24"><path d="M2 6c.6.5 1.2 1 2.5 1C7 7 7 5 9.5 5c2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/><path d="M2 12c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/><path d="M2 18c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/></svg></span>Liquify</h3><p>Push, pull, pinch, twirl and expand. Restore is lossless, because the warp never touches the original pixels. The picture above is warped by the real Rust engine.</p></div></article>
+    <article class="card" data-fx="face" style="--tilt:1deg"><div class="pad" aria-hidden="true"></div><div class="body"><h3><span class="ti"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" x2="9.01" y1="9" y2="9"/><line x1="15" x2="15.01" y1="9" y2="9"/></svg></span>Face reshape</h3><p>A 21-point face mesh, plus a side-profile mode for chin, jaw and forward growth. You place the points; nothing is guessed.</p></div></article>
+    <article class="card" data-fx="heal" style="--tilt:-.5deg"><div class="pad" aria-hidden="true"></div><div class="body"><h3><span class="ti"><svg class="ico" viewBox="0 0 24 24"><path d="M18 6v12"/><path d="M6 6v12"/><rect x="2" y="6" width="20" height="12" rx="2"/></svg></span>Healing and clone</h3><p>Remove spots and stray objects. Clone aligned or fixed, plus smudge, dodge, burn and sponge.</p></div></article>
+    <article class="card" data-fx="layers" style="--tilt:1.5deg"><div class="pad" aria-hidden="true"></div><div class="body"><h3><span class="ti"><svg class="ico" viewBox="0 0 24 24"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></svg></span>Layers</h3><p>Blend modes, opacity, merge and reorder, with undo history that keeps an eye on memory.</p></div></article>
+    <article class="card" data-fx="select" style="--tilt:-1deg"><div class="pad sel" aria-hidden="true"></div><div class="body"><h3><span class="ti"><svg class="ico" viewBox="0 0 24 24"><path d="M5 3a2 2 0 0 0-2 2"/><path d="M19 3a2 2 0 0 1 2 2"/><path d="M21 19a2 2 0 0 1-2 2"/><path d="M5 21a2 2 0 0 1-2-2"/><path d="M9 3h1"/><path d="M9 21h1"/><path d="M14 3h1"/><path d="M14 21h1"/><path d="M3 9v1"/><path d="M21 9v1"/><path d="M3 14v1"/><path d="M21 14v1"/></svg></span>Selections</h3><p>Marquee, lasso, magnetic lasso, magic wand and quick selection. Every tool respects them.</p></div></article>
+    <article class="card wide" data-fx="filters" style="--tilt:.5deg"><div class="pad"></div><div class="body"><h3><span class="ti"><svg class="ico" viewBox="0 0 24 24"><circle cx="9" cy="9" r="6"/><circle cx="15" cy="15" r="6"/></svg></span>Filters</h3><p>18 filters in six groups: blur, artistic, distort, colour, light and noise. All of them run in Rust. Pick a group above, click again for the next filter, and slide across to compare.</p></div></article>
+    <article class="card" data-fx="text" style="--tilt:-1.5deg"><div class="pad" aria-hidden="true"></div><div class="body"><h3><span class="ti"><svg class="ico" viewBox="0 0 24 24"><path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/></svg></span>Text</h3><p>Type on its own layer with any font, weight, tracking, leading, stroke and shadow. It stays editable.</p></div></article>
+    <article class="card" data-fx="ai" style="--tilt:1deg"><div class="pad" aria-hidden="true"></div><div class="body"><h3><span class="ti"><svg class="ico" viewBox="0 0 24 24"><path d="M22 17a2 2 0 0 1-2 2H6.83a2 2 0 0 0-1.41.59l-2.2 2.2A.71.71 0 0 1 2 21.29V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/></svg></span>Assistant</h3><p>Optional. Connect OpenRouter or any OpenAI-compatible server, such as Ollama or LM Studio. Ask in plain words: it finds photos, draws vector art and edits layers.</p></div></article>
+    <article class="card" data-fx="gif" style="--tilt:-.5deg"><div class="pad" aria-hidden="true"></div><div class="body"><h3><span class="ti"><svg class="ico" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M7 4v16"/><path d="M17 4v16"/></svg></span>GIF</h3><p>Build a loop frame by frame, drop the ones you don't want, set the speed, and export an animated GIF encoded in Rust.</p></div></article>
+    <article class="card" data-fx="video" style="--tilt:1.5deg"><div class="pad" aria-hidden="true"></div><div class="body"><h3><span class="ti"><svg class="ico" viewBox="0 0 24 24"><path d="m16 13 5.2 3.5a.5.5 0 0 0 .8-.4V7.9a.5.5 0 0 0-.8-.4L16 11"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg></span>Video</h3><p>Cut clips on a timeline with titles and audio, then export MP4 or WebM.</p></div></article>
   </div>
-  <p class="table-note reveal">Drag with a mouse, finger or pen. With reduced motion on, the cards stay put.</p>
+  <p class="table-note reveal">Drag a card by its text with a mouse, finger or pen, or play with its picture. With reduced motion on, the cards stay put.</p>
 </div></section>
 
-<section class="band" id="workspaces"><div class="in">
+<section class="band" id="workspaces" data-cur="layers"><div class="in">
   <div class="head reveal"><span class="soon">New in v0.3.0</span><h2>Stills, loops and cuts.</h2><p>Three workspaces in one small app. Switch between them, scrub the timeline, build a loop from frames.</p></div>
   <div class="ws reveal">
     <div class="ws-tabs" role="tablist" aria-label="Workspace">
@@ -130,7 +134,7 @@
   </div>
 </div></section>
 
-<section class="story" id="story" aria-label="From photo to export, step by step">
+<section class="story" id="story" data-cur="scroll" aria-label="From photo to export, step by step">
   <div class="story-pin">
     <div class="story-copy">
       <span class="soon">One photo, five steps</span>
@@ -149,7 +153,7 @@
   </div>
 </section>
 
-<section class="band" id="lens"><div class="in lens-wrap">
+<section class="band" id="lens" data-cur="lens"><div class="in lens-wrap">
   <div class="reveal"><div class="head" style="margin-bottom:24px"><h2>Look through a filter.</h2><p>Drag the lens across the photo. Each look is a stack of real adjustments you can open and change.</p></div>
     <div class="looks lens-looks" role="radiogroup" aria-label="Lens filter">
       <button role="radio" aria-checked="true" data-lens="noir">Noir</button>
@@ -164,8 +168,18 @@
   </div>
 </div></section>
 
-<section class="band" id="everything"><div class="in">
-  <div class="head reveal"><h2>And the rest.</h2><p>The things you reach for every day, done properly.</p></div>
+<section class="band" id="compare" data-cur="split"><div class="in">
+  <div class="head reveal"><h2>Before. After.</h2><p>Drag the divider, or flick it and let it glide.</p></div>
+  <div class="ba reveal" id="ba">
+    <div class="ba-in"><canvas class="ba-a" aria-label="Photo after editing"></canvas><canvas class="ba-b" aria-label="Photo before editing"></canvas></div>
+    <span class="tag l">Before</span><span class="tag r">After</span>
+    <div class="ba-knob" tabindex="0" role="slider" aria-label="Before and after divider" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"></div>
+  </div>
+  <p class="table-note ba-note reveal">After: a warm grade</p>
+</div></section>
+
+<section class="band" id="everything" data-cur="knock"><div class="in">
+  <div class="head reveal"><h2>And the rest.</h2><p>The things you reach for every day, done properly.</p><button class="ghost knock" id="knock" aria-pressed="false">Knock it over</button></div>
   <div class="grid reveal">
     <div><h3>Brushes</h3><p>Size, hardness, opacity, flow and spacing, with presets and pen pressure.</p></div>
     <div><h3>Adjustments</h3><p>Levels, curves, temperature, tint, vibrance, hue, grain, vignette and gradient map.</p></div>
@@ -176,7 +190,7 @@
   </div>
 </div></section>
 
-<section class="band" id="faq"><div class="in">
+<section class="band" id="faq" data-cur="ask"><div class="in">
   <div class="head reveal"><h2>Questions</h2></div>
   <div class="faq reveal">
     <details><summary>Is it free?</summary><p>Yes, and the code is MIT licensed on GitHub. The optional assistant uses your own OpenRouter key, so you pay OpenRouter directly for what you use.</p></details>

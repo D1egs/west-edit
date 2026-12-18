@@ -1,4 +1,4 @@
-// Video workspace data model. Everything in `Project` is plain JSON.
+﻿// Video workspace data model. Everything in `Project` is plain JSON.
 
 export type MediaKind = 'video' | 'audio' | 'image';
 export type TrackKind = 'video' | 'text' | 'audio';
@@ -53,9 +53,13 @@ export interface Clip {
   /** transition from the previous clip on the same track into this one */
   transition?: Transition;
   text?: TitleStyle;
+  /** 0..1 darkening toward the frame edges */
+  vignette?: number;
+  /** name of the filter preset last applied (display only) */
+  filter?: string;
 }
 
-export interface Track { id: string; kind: TrackKind; name: string; muted: boolean; hidden: boolean }
+export interface Track { id: string; kind: TrackKind; name: string; muted: boolean; hidden: boolean; locked?: boolean }
 
 export interface Project {
   version: 1;

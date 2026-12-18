@@ -5,7 +5,7 @@ import NewProjectDialog from './NewProjectDialog';
 import SettingsDialog from './SettingsDialog';
 import Logo from './Logo';
 import { PromptDialog } from './Home';
-import { useUI, openDialog, COMMANDS, MENUS, DEFAULT_KEYS, setBinding, resetBindings, comboOf, keyLabel } from '../engine/commands';
+import { useUI, openDialog, COMMANDS, MENUS, DEFAULT_KEYS, setBinding, resetBindings, comboOf, keyLabel, menuIds } from '../engine/commands';
 import { exportImage, type ExportFormat } from '../engine/io';
 import { resizeImage } from '../engine/transform';
 import * as sel from '../engine/selection';
@@ -116,7 +116,7 @@ function ShortcutsDialog({ onClose }: { onClose: () => void }) {
     window.addEventListener('keydown', key, true);
     return () => window.removeEventListener('keydown', key, true);
   }, [editing]);
-  const ids = [...new Set(MENUS.flatMap((m) => m.items))].filter((i) => i !== '-' && COMMANDS[i] && COMMANDS[i].label.toLowerCase().includes(q.toLowerCase()));
+  const ids = [...new Set(MENUS.flatMap((m) => menuIds(m.items)))].filter((i) => i !== '-' && COMMANDS[i] && COMMANDS[i].label.toLowerCase().includes(q.toLowerCase()));
   const kbd = (k: string) => <span className="rounded-md border border-line-2 bg-panel-2 px-1.5 py-0.5 font-mono text-[11.5px] tabular-nums">{k}</span>;
   return (
     <Dialog title="Keyboard shortcuts" onClose={onClose} width={720}>

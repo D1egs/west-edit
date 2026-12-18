@@ -149,7 +149,30 @@ export function isFree(p: Project, track: string, start: number, dur: number, ig
   return !p.clips.some((c) => c.track === track && !ignore.has(c.id) && start < clipEnd(c) - EPS && start + dur > c.start + EPS);
 }
 
-export const trackAccepts = (t: Track, kind: ClipKind) =>
+/** The main track is the lowest video track: with the magnet on it never has gaps. */
+export const mainTrackId = (p: Project) => [...p.tracks].reverse().find((t) => t.kind === 'video')?.id;
+
+/** Pack the main track's clips back to back from 0, in start order. */
+export function compactMain(p: Project) {
+  const id = mainTrackId(p);
+  if (!id) return;
+  const cs = p.clips.filter((c) => c.track === id).sort((a, b) => a.start - b.start || a.dur - b.dur);
+  let t = 0;
+  for (const c of cs) { c.start = t; t += c.dur; }
+}
+
+export function duplicateClip(p: Project, id: string): Clip | null {
+  const c = p.clips.find((x) => x.id === id);
+  if (!c) return null;
+  const d: Clip = structuredClone(c);
+  d.id = uid(); d.start = clipEnd(c); d.transition = undefined;
+  // push later clips on the same track along to make room
+  for (const o of p.clips) if (o.track === c.track && o.id !== c.id && o.start >= clipEnd(c) - EPS) o.start += c.dur;
+  p.clips.push(d);
+  return d;
+}
+
+export const trackAccepts =(t: Track, kind: ClipKind) =>
   t.kind === 'audio' ? kind === 'audio' : t.kind === 'text' ? kind === 'text' : kind === 'video' || kind === 'image';
 
 // ------------------------------------------------------------------ render list

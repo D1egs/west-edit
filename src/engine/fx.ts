@@ -41,16 +41,6 @@ export function wipe(ms = 520) {
   };
 }
 
-/** Undo / redo: the old frame slides and fades in the direction of time. */
-export function rewind(dir: -1 | 1) {
-  const s = snapshot();
-  return () => {
-    if (!s) return;
-    s.animate([{ opacity: 1, transform: 'none', filter: 'blur(0)' }, { opacity: 0, transform: `translateX(${dir * 14}px) scale(.99)`, filter: 'blur(3px)' }],
-      { duration: 260, easing: 'cubic-bezier(.4,0,1,1)' }).onfinish = () => s.remove();
-  };
-}
-
 /** A deleted object crumples and drops away. `box` is in screen pixels. */
 export function crumple(img: CanvasImageSource, box: { x: number; y: number; w: number; h: number }) {
   if (calm() || box.w < 2 || box.h < 2) return;

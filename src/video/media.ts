@@ -10,6 +10,8 @@ export interface MediaRuntime {
   audio?: AudioBuffer;
   /** max abs sample per PEAK_RATE-th of a second */
   peaks?: Float32Array;
+  /** filmstrip frames at source times, built in the background for video */
+  strip?: { t: number; url: string }[];
 }
 
 export const PEAK_RATE = 100;
@@ -90,7 +92,48 @@ export async function registerBlob(blob: Blob, name: string, kind: MediaKind, id
   }
   if (r.audio) r.peaks = peaksOf(r.audio);
   runtime.set(id, r);
+  if (kind === 'video' && m.duration > 0) void buildStrip(id, url, m.duration, m.width, m.height);
   return m;
+}
+
+let updated: (() => void) | null = null;
+/** Called when background work (filmstrips) changes runtime media. */
+export function onMediaUpdate(fn: () => void) { updated = fn; }
+
+const STRIP_H = 72;
+/** Decode evenly spaced frames for the timeline filmstrip, in the background. */
+async function buildStrip(id: string, url: string, duration: number, w: number, h: number) {
+  const v = document.createElement('video');
+  v.muted = true; v.preload = 'auto'; v.src = url; v.playsInline = true;
+  try {
+    await waitEvent(v, 'loadedmetadata');
+    const n = clampN(Math.ceil(duration / 1.5), 4, 40);
+    const c = document.createElement('canvas');
+    c.height = STRIP_H; c.width = Math.max(1, Math.round(STRIP_H * (w / Math.max(1, h))));
+    const x = c.getContext('2d')!;
+    const out: { t: number; url: string }[] = [];
+    for (let i = 0; i < n; i++) {
+      const t = Math.min(duration - 0.05, ((i + 0.5) / n) * duration);
+      v.currentTime = Math.max(0, t);
+      await waitEvent(v, 'seeked', 'error', 4000);
+      x.drawImage(v, 0, 0, c.width, c.height);
+      out.push({ t, url: c.toDataURL('image/jpeg', 0.6) });
+      const r = runtime.get(id);
+      if (!r) return; // forgotten meanwhile
+      if (i === 3 || i === n - 1) { r.strip = [...out]; updated?.(); }
+    }
+  } catch { /* the strip is optional; the single thumbnail stays */ }
+  finally { v.removeAttribute('src'); v.load(); }
+}
+const clampN = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
+
+/** Strip frame closest to a source time. */
+export function stripFrame(r: MediaRuntime | undefined, t: number) {
+  const s = r?.strip;
+  if (!s?.length) return r?.thumb;
+  let best = s[0], bd = Infinity;
+  for (const f of s) { const d = Math.abs(f.t - t); if (d < bd) { bd = d; best = f; } }
+  return best.url;
 }
 
 export async function importFile(file: File): Promise<Media> {

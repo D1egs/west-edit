@@ -70,8 +70,8 @@ def({ id: 'file.close', label: 'Close document', keys: 'Ctrl+W', run: () => { co
 def({ id: 'file.home', label: 'Go to workspace', run: goHome });
 
 // Edit
-def({ id: 'edit.undo', label: 'Undo', keys: 'Ctrl+Z', run: () => { const done = fx.rewind(1); undo(); done(); }, enabled: () => useEditor.getState().canUndo });
-def({ id: 'edit.redo', label: 'Redo', keys: 'Ctrl+Shift+Z', run: () => { const done = fx.rewind(-1); redo(); done(); }, enabled: () => useEditor.getState().canRedo });
+def({ id: 'edit.undo', label: 'Undo', keys: 'Ctrl+Z', run: undo, enabled: () => useEditor.getState().canUndo });
+def({ id: 'edit.redo', label: 'Redo', keys: 'Ctrl+Shift+Z', run: redo, enabled: () => useEditor.getState().canRedo });
 def({ id: 'edit.clear', label: 'Clear', keys: 'Delete', run: sel.clearSelected, enabled: hasDoc });
 def({ id: 'edit.fill', label: 'Fill with foreground', keys: 'Alt+Backspace', run: () => sel.fillSelected(useEditor.getState().color), enabled: hasDoc });
 def({ id: 'edit.copyLayer', label: 'Layer via copy', keys: 'Ctrl+J', run: () => (hasSel() ? sel.layerVia(false) : duplicateLayer()), enabled: hasDoc });
@@ -150,13 +150,24 @@ def({ id: 'window.right', label: 'Properties & layers', keys: 'Tab', run: () => 
 def({ id: 'help.shortcuts', label: 'Keyboard shortcuts', keys: 'Ctrl+/', run: () => openDialog('shortcuts') });
 def({ id: 'help.about', label: 'About West Edit', run: () => openDialog('about') });
 
-export const MENUS: { name: string; items: (string | '-')[]; checked?: Record<string, () => boolean> }[] = [
+/** The Filter menu in groups, so the list stays short. Shared by the menu bar and the right-click menu. */
+export const FILTER_GROUPS: { name: string; items: string[] }[] = [
+  { name: 'Blur and sharpen', items: ['filter.blur', 'filter.fx0', 'filter.fx5', 'filter.sharpen', 'filter.skin'] },
+  { name: 'Artistic', items: ['filter.fx6', 'filter.fx7', 'filter.fx1', 'filter.fx2'] },
+  { name: 'Distort', items: ['filter.fx10', 'filter.fx11', 'filter.fx12', 'filter.fx17', 'filter.liquify'] },
+  { name: 'Color', items: ['filter.fx3', 'filter.fx4', 'filter.fx14', 'filter.fx15', 'filter.fx16', 'filter.gradientMap'] },
+  { name: 'Light and texture', items: ['filter.vignette', 'filter.fx8', 'filter.fx9', 'filter.grain', 'filter.fx13'] },
+];
+export type MenuEntry = string | { group: string; items: string[] };
+export const menuIds = (items: MenuEntry[]) => items.flatMap((i) => (typeof i === 'string' ? [i] : i.items));
+
+export const MENUS: { name: string; items: MenuEntry[]; checked?: Record<string, () => boolean> }[] = [
   { name: 'File', items: ['file.new', 'file.open', 'file.place', '-', 'file.save', 'file.saveAs', '-', 'file.export', 'file.quickPng', '-', 'file.close', 'file.home'] },
   { name: 'Edit', items: ['edit.undo', 'edit.redo', '-', 'edit.clear', 'edit.fill', '-', 'edit.copyLayer', 'edit.cutLayer', '-', 'edit.settings'] },
   { name: 'Image', items: ['image.adjust', 'image.desaturate', '-', 'image.resize', 'image.crop', 'image.cropToSel', '-', 'image.rotCW', 'image.rotCCW', 'image.rot180', 'image.flipH', 'image.flipV', '-', 'image.flatten'] },
   { name: 'Layer', items: ['layer.new', 'layer.duplicate', 'layer.delete', '-', 'layer.mergeDown', '-', 'layer.flipH', 'layer.flipV', 'layer.transform'] },
   { name: 'Select', items: ['select.all', 'select.none', 'select.invert', '-', 'select.colorRange', 'select.similar', '-', 'select.feather', 'select.expand', 'select.contract', 'select.smooth'] },
-  { name: 'Filter', items: ['filter.gallery', '-', 'filter.blur', 'filter.sharpen', 'filter.skin', '-', 'filter.vignette', 'filter.grain', 'filter.gradientMap', '-', ...FX.map((f) => `filter.fx${f.id}`), '-', 'filter.liquify'] },
+  { name: 'Filter', items: ['filter.gallery', '-', ...FILTER_GROUPS.map((g) => ({ group: g.name, items: g.items }))] },
   { name: 'View', items: ['view.zoomIn', 'view.zoomOut', 'view.fit', 'view.actual', '-', 'view.before', '-', 'view.rulers', 'view.grid', 'view.snap', 'view.clearGuides'],
     checked: { 'view.rulers': () => ui().showRulers, 'view.grid': () => ui().showGrid, 'view.snap': () => ui().snap } },
   { name: 'Window', items: ['window.ai', 'window.assets', 'window.right'], checked: { 'window.ai': () => ui().panels.ai, 'window.assets': () => ui().panels.assets, 'window.right': () => ui().panels.right } },
@@ -227,6 +238,8 @@ export function handleShortcut(e: KeyboardEvent): boolean {
     if (s.tool === 'crop' && s.cropRect) { s.set({ cropRect: null }); markDirty(); return true; }
   }
   if (combo === 'Backspace' && doc.selection) { sel.clearSelected(); return true; }
+  // Ctrl+Y is the other common redo key; it stays bound unless something else claims it.
+  if (combo === 'Ctrl+Y' && !Object.values(COMMANDS).some((c) => c.keys === combo)) { if (useEditor.getState().canRedo) redo(); return true; }
   const cmd = Object.values(COMMANDS).find((c) => c.keys === combo && c.keys.length > 1);
   if (!cmd || (cmd.enabled && !cmd.enabled())) return false;
   cmd.run();

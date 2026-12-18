@@ -4,7 +4,7 @@ import { create } from 'zustand';
  * User preferences. Stored on this device only (localStorage) and applied live:
  * colours go into the CSS theme variables, the rest is read by the engine.
  */
-export type ThemeId = 'black' | 'graphite' | 'midnight';
+export type ThemeId = 'oled' | 'black' | 'graphite' | 'midnight';
 export type AccentId = 'white' | 'blue' | 'green' | 'amber' | 'rose' | 'violet';
 
 export interface Settings {
@@ -28,10 +28,12 @@ export const DEFAULT_SETTINGS: Settings = {
 
 const THEMES: Record<ThemeId, Record<string, string>> = {
   black: { bg: '#000000', panel: '#0a0a0a', 'panel-2': '#141414', 'panel-3': '#1c1c1c', line: '#1c1c1c', 'line-2': '#2b2b2b', fg: '#f2f2f2', dim: '#a3a3a3', faint: '#6e6e6e' },
+  // pure black everywhere, for OLED screens: surfaces are told apart by hairlines, not by grey fills
+  oled: { bg: '#000000', panel: '#000000', 'panel-2': '#0a0a0a', 'panel-3': '#141414', line: '#1c1c1c', 'line-2': '#2a2a2a', fg: '#f5f5f5', dim: '#a3a3a3', faint: '#6b6b6b' },
   graphite: { bg: '#161616', panel: '#1e1e1e', 'panel-2': '#262626', 'panel-3': '#2f2f2f', line: '#2a2a2a', 'line-2': '#383838', fg: '#f0f0f0', dim: '#a8a8a8', faint: '#767676' },
   midnight: { bg: '#05070b', panel: '#0b0f16', 'panel-2': '#121823', 'panel-3': '#1a2130', line: '#161c27', 'line-2': '#253044', fg: '#eef2f8', dim: '#9aa5b8', faint: '#64708a' },
 };
-export const THEME_LABELS: Record<ThemeId, string> = { black: 'Black', graphite: 'Graphite', midnight: 'Midnight' };
+export const THEME_LABELS: Record<ThemeId, string> = { oled: 'OLED Black', black: 'Black', graphite: 'Graphite', midnight: 'Midnight' };
 
 // accent colour, hover colour, and the text colour that reads on top of it
 const ACCENTS: Record<AccentId, [string, string, string]> = {

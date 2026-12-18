@@ -43,6 +43,8 @@
   color: transparent; background: linear-gradient(90deg, #6e6e6e 0%, #6e6e6e 40%, #e6e6e6 50%, #6e6e6e 60%, #6e6e6e 100%);
   background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; animation: shimmer 1.6s linear infinite;
 }
+@keyframes ai-dot { 0%, 80%, 100% { opacity: .25; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-2px); } }
+.ai-dot { animation: ai-dot 1s ease-in-out infinite; }
 .press { transition: transform 150ms var(--ease-out), background-color 120ms, color 120ms, border-color 120ms; }
 .press:active:not(:disabled) { transform: scale(.97); transition-duration: 80ms; }
 .ai-panel { animation: panel-in 220ms var(--ease-out) both; }

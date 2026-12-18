@@ -22,7 +22,7 @@ precision highp float;
 varying vec2 vUv;
 uniform sampler2D uTex; uniform vec2 uTexel; uniform float uBlur;
 uniform float uOpacity; uniform float uExp; uniform float uCon; uniform float uSat; uniform float uTemp;
-uniform vec4 uKey; uniform vec2 uKeyP; uniform float uWipe; uniform vec2 uRes;
+uniform vec4 uKey; uniform vec2 uKeyP; uniform float uWipe; uniform vec2 uRes; uniform float uVig;
 vec2 cbcr(vec3 c) { return vec2(dot(c, vec3(-0.169, -0.331, 0.5)), dot(c, vec3(0.5, -0.419, -0.081))); }
 void main() {
   if (uWipe >= 0.0 && gl_FragCoord.x / uRes.x > uWipe) discard;
@@ -51,6 +51,7 @@ void main() {
   float lum = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
   rgb = mix(vec3(lum), rgb, 1.0 + uSat);
   rgb += vec3(uTemp, uTemp * 0.15, -uTemp) * 0.12;
+  if (uVig > 0.0) rgb *= 1.0 - uVig * smoothstep(0.2, 0.75, length(vUv - 0.5) * 1.15);
   rgb = clamp(rgb, 0.0, 1.0);
   a *= uOpacity;
   gl_FragColor = vec4(rgb * a, a);
@@ -176,7 +177,7 @@ export class Compositor {
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) ?? 'link');
     this.prog = p;
     gl.useProgram(p);
-    for (const n of ['uCrop', 'uSize', 'uScale', 'uRot', 'uOff', 'uRes', 'uTex', 'uTexel', 'uBlur', 'uOpacity', 'uExp', 'uCon', 'uSat', 'uTemp', 'uKey', 'uKeyP', 'uWipe'])
+    for (const n of ['uCrop', 'uSize', 'uScale', 'uRot', 'uOff', 'uRes', 'uTex', 'uTexel', 'uBlur', 'uOpacity', 'uExp', 'uCon', 'uSat', 'uTemp', 'uKey', 'uKeyP', 'uWipe', 'uVig'])
       this.u[n] = gl.getUniformLocation(p, n);
     const buf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
@@ -287,6 +288,7 @@ export class Compositor {
       gl.uniform4f(u.uKey, c.chroma.color[0], c.chroma.color[1], c.chroma.color[2], c.chroma.on ? 1 : 0);
       gl.uniform2f(u.uKeyP, c.chroma.similarity, c.chroma.smoothness);
       gl.uniform1f(u.uWipe, L.wipe);
+      gl.uniform1f(u.uVig, c.vignette ?? 0);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
     return complete;

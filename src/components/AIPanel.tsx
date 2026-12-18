@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowUp, Square, Plus, X, Paperclip, ChevronRight, ChevronDown, Check, CircleAlert, Globe, Image as ImageIcon, KeyRound,
-  Search, Copy, ArrowDown, Shapes, Wand2, Type, LogOut,
+  Search, Copy, ArrowDown, Shapes, Wand2, Type, LogOut, Sparkles, Eye,
 } from 'lucide-react';
 import { useChat, send, stop, newChat, type Part, type Turn } from '../ai/chat';
 import { checkConnection, listModels, pickBest, canGenerate, PRESETS, type ModelInfo, type Provider } from '../ai/provider';
@@ -93,7 +93,7 @@ function UserMsg({ t }: { t: Turn }) {
   return (
     <div className="ai-in flex flex-col items-end gap-1.5">
       {!!t.images?.length && <div className="flex flex-wrap justify-end gap-1.5">{t.images.map((u, i) => <img key={i} src={u} alt="" className="h-14 w-14 rounded-md border border-line object-cover" />)}</div>}
-      {t.text && <div className="max-w-[88%] whitespace-pre-wrap rounded-xl bg-panel-3 px-3 py-2 leading-[1.55] text-fg select-text">{t.text}</div>}
+      {t.text && <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md border border-line-2 bg-panel-3 px-3.5 py-2 leading-[1.55] text-fg select-text">{t.text}</div>}
     </div>
   );
 }
@@ -102,9 +102,10 @@ function AssistantMsg({ t, live }: { t: Turn; live: boolean }) {
   const parts = t.parts ?? [];
   const text = parts.filter((p) => p.kind === 'text').map((p) => (p as any).text).join('\n\n');
   return (
-    <div className="ai-in group flex flex-col gap-1 leading-[1.6] text-[#d4d4d4] select-text">
+    <div className="ai-in group flex flex-col gap-1 leading-[1.65] text-[#d4d4d4] select-text">
+      <div className="mb-0.5 flex items-center gap-2 text-[11.5px] font-medium text-faint"><Mark name="Auto" size="h-5 w-5" />West Edit</div>
       {parts.map((p, i) => p.kind === 'text' ? <div key={i}><Md text={p.text} /></div> : <ToolRow key={p.id || i} p={p} />)}
-      {live && !parts.length && <div className="ai-shimmer text-[12.5px]">Thinking…</div>}
+      {live && !parts.length && <div className="flex items-center gap-1 py-1" aria-label="Thinking">{[0, 1, 2].map((i) => <span key={i} className="ai-dot h-1.5 w-1.5 rounded-full bg-faint" style={{ animationDelay: `${i * 140}ms` }} />)}</div>}
       {t.error && (
         <div className="flex items-start gap-2 rounded-lg border border-red-500/25 bg-red-500/[0.06] px-2.5 py-2 text-[12.5px] text-red-200">
           <CircleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />{t.error}
@@ -174,45 +175,100 @@ function Connect() {
 
 // ---------------------------------------------------------------- model picker
 
+const VENDORS: [string, RegExp][] = [
+  ['Anthropic', /anthropic|claude/i], ['OpenAI', /openai|gpt|\bo[134]\b|o[134]-/i], ['Google', /google|gemini|gemma/i],
+  ['Meta', /meta|llama/i], ['Mistral', /mistral|pixtral|codestral/i], ['xAI', /x-ai|grok/i], ['DeepSeek', /deepseek/i],
+  ['Qwen', /qwen/i], ['Moonshot', /moonshot|kimi/i],
+];
+const vendorOf = (m: ModelInfo) => VENDORS.find(([, re]) => re.test(m.id))?.[0] ?? 'Other';
+const shortName = (m: ModelInfo) => m.name.split(': ').pop()!.replace(/\s*\(.*\)$/, '');
+
+function Mark({ name, size = 'h-6 w-6 text-[10px]' }: { name: string; size?: string }) {
+  return <span className={`grid shrink-0 place-items-center rounded-md bg-panel-3 font-semibold text-dim ring-1 ring-line-2 ${size}`}>{name === 'Auto' ? <Sparkles className="h-3 w-3" /> : name.slice(0, 2)}</span>;
+}
+
 function ModelPicker() {
   const { cfg, setCfg, modelName } = useChat();
   const [open, setOpen] = useState(false);
   const [models, setModels] = useState<ModelInfo[] | null>(null);
   const [q, setQ] = useState('');
+  const [vendor, setVendor] = useState<string | null>(null);
   useEffect(() => { if (open && !models) listModels(cfg).then(setModels).catch(() => setModels([])); }, [open, models, cfg]);
-  const best = useMemo(() => (models ? (cfg.provider === 'openrouter' ? pickBest(models) : models.find((m) => m.vision) ?? models[0]) : undefined), [models, cfg.provider]);
-  const shown = useMemo(() => (models ?? []).filter((m) => (m.name + m.id).toLowerCase().includes(q.toLowerCase()))
-    .sort((a, b) => b.created - a.created).slice(0, 60), [models, q]);
-  const current = cfg.model === 'auto' ? `Auto${modelName ? ` · ${modelName}` : ''}` : (models?.find((m) => m.id === cfg.model)?.name ?? cfg.model.split('/').pop());
+  useEffect(() => { if (!open) { setQ(''); setVendor(null); } }, [open]);
+  const or = cfg.provider === 'openrouter';
+  const best = useMemo(() => (models ? (or ? pickBest(models) : models.find((m) => m.vision) ?? models[0]) : undefined), [models, or]);
+  // two more honest picks next to Auto: the cheapest recent model that can see, and the newest free one
+  const picks = useMemo(() => {
+    if (!models || !or) return [];
+    const year = Date.now() / 1000 - 365 * 86400;
+    const seeing = models.filter((m) => m.vision && m.created > year && !/preview|beta|exp/i.test(m.id));
+    const budget = seeing.filter((m) => m.price > 0 && m.id !== best?.id).sort((a, b) => a.price - b.price)[0];
+    const free = seeing.filter((m) => m.price === 0).sort((a, b) => b.created - a.created)[0];
+    return [budget && { m: budget, tag: 'Cheapest' }, free && { m: free, tag: 'Free' }].filter(Boolean) as { m: ModelInfo; tag: string }[];
+  }, [models, or, best]);
+  const vendors = useMemo(() => {
+    const n = new Map<string, number>();
+    for (const m of models ?? []) n.set(vendorOf(m), (n.get(vendorOf(m)) ?? 0) + 1);
+    return [...n.entries()].sort((a, b) => (a[0] === 'Other' ? 1 : b[0] === 'Other' ? -1 : b[1] - a[1])).map(([v]) => v);
+  }, [models]);
+  const shown = useMemo(() => (models ?? [])
+    .filter((m) => (!vendor || vendorOf(m) === vendor) && (m.name + m.id).toLowerCase().includes(q.toLowerCase()))
+    .sort((a, b) => b.created - a.created).slice(0, 50), [models, q, vendor]);
+  const picked = models?.find((m) => m.id === cfg.model);
+  const current = cfg.model === 'auto' ? (modelName ? `Auto · ${modelName.split(': ').pop()}` : 'Auto') : (picked ? shortName(picked) : cfg.model.split('/').pop());
   const choose = (id: string) => { setCfg({ model: id }); setOpen(false); };
+  const meta = (m: ModelInfo) => [m.ctx && `${Math.round(m.ctx / 1000)}k context`, or && (m.price ? `$${m.price.toFixed(2)} / M` : 'Free')].filter(Boolean).join(' · ');
   return (
     <div className="relative min-w-0">
-      <button onClick={() => setOpen(!open)} className="flex h-7 max-w-[170px] items-center gap-1 rounded-md px-1.5 text-[12px] text-dim hover:bg-panel-3 hover:text-fg">
-        <span className="truncate">{current}</span><ChevronDown className="h-3 w-3 shrink-0" />
+      <button onClick={() => setOpen(!open)} title="Choose model"
+        className={`flex h-7 max-w-[180px] items-center gap-1.5 rounded-full px-2.5 text-[12px] ring-1 transition-colors ${open ? 'bg-panel-3 text-fg ring-line-2' : 'text-dim ring-transparent hover:bg-panel-3 hover:text-fg'}`}>
+        <span className="truncate">{current}</span><ChevronDown className={`h-3 w-3 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
       {open && <>
         <div className="fixed inset-0 z-20" onClick={() => setOpen(false)} />
-        <div className="animate-pop absolute bottom-9 left-0 z-30 flex max-h-80 w-72 origin-bottom-left flex-col overflow-hidden rounded-xl border border-line-2 bg-panel-2 shadow-2xl shadow-black/60">
-          <div className="flex items-center gap-2 border-b border-line px-2.5">
-            <Search className="h-3.5 w-3.5 text-faint" />
-            <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search models" className="h-9 flex-1 bg-transparent text-[12.5px] outline-none" />
+        <div className="animate-pop absolute bottom-9 right-0 z-30 flex max-h-[440px] w-[320px] origin-bottom-right flex-col overflow-hidden rounded-xl border border-line-2 bg-panel-2 shadow-2xl shadow-black/60">
+          <div className="p-1.5">
+            <ModelRow active={cfg.model === 'auto'} onClick={() => choose('auto')} mark="Auto" title="Auto" tag="Recommended"
+              sub={best ? `Uses ${shortName(best)}, the strongest model that sees images and uses tools` : 'Picks the strongest model that sees images and uses tools'} />
+            {picks.map(({ m, tag }) => <ModelRow key={tag} active={cfg.model === m.id} onClick={() => choose(m.id)} mark={vendorOf(m)} title={shortName(m)} tag={tag} sub={`${vendorOf(m)} · ${meta(m)}`} />)}
           </div>
-          <div className="overflow-y-auto p-1">
-            <ModelRow active={cfg.model === 'auto'} onClick={() => choose('auto')} title="Auto" sub={best ? `Best available: ${best.name}` : 'Picks the strongest model with vision and tools'} />
+          <div className="border-t border-line">
+            <div className="flex items-center gap-2 px-3">
+              <Search className="h-3.5 w-3.5 text-faint" />
+              <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={models ? `Search ${models.length} models` : 'Search models'} className="h-9 flex-1 bg-transparent text-[12.5px] outline-none placeholder:text-faint" />
+            </div>
+            {vendors.length > 1 && (
+              <div className="flex gap-1 overflow-x-auto px-2.5 pb-2 [scrollbar-width:none]">
+                {[null, ...vendors].map((v) => (
+                  <button key={v ?? 'all'} onClick={() => setVendor(v)}
+                    className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11.5px] ring-1 transition-colors ${vendor === v ? 'bg-fg text-bg ring-fg' : 'text-dim ring-line-2 hover:text-fg'}`}>{v ?? 'All'}</button>
+                ))}
+              </div>
+            )}
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto border-t border-line p-1.5">
             {!models && <div className="flex items-center gap-2 px-2.5 py-2 text-faint"><Spinner />Loading models…</div>}
-            {shown.map((m) => <ModelRow key={m.id} active={cfg.model === m.id} onClick={() => choose(m.id)} title={m.name}
-              sub={[m.vision && 'Vision', m.ctx && `${Math.round(m.ctx / 1000)}k`, cfg.provider === 'openrouter' && (m.price ? `$${m.price.toFixed(2)}/M in` : 'free')].filter(Boolean).join(' · ') || m.id} />)}
+            {models && !shown.length && <div className="px-2.5 py-2 text-[12px] text-faint">No model matches.</div>}
+            {shown.map((m) => <ModelRow key={m.id} active={cfg.model === m.id} onClick={() => choose(m.id)} mark={vendorOf(m)} title={shortName(m)} vision={m.vision} sub={meta(m) || m.id} />)}
           </div>
         </div>
       </>}
     </div>
   );
 }
-function ModelRow({ title, sub, active, onClick }: { title: string; sub: string; active: boolean; onClick: () => void }) {
+function ModelRow({ title, sub, active, onClick, mark, tag, vision }: { title: string; sub: string; active: boolean; onClick: () => void; mark: string; tag?: string; vision?: boolean }) {
   return (
-    <button onClick={onClick} className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left ${active ? 'bg-panel-3' : 'hover:bg-panel-3'}`}>
-      <span className="min-w-0 flex-1"><span className="block truncate text-[12.5px]">{title}</span><span className="block truncate text-[11px] text-faint">{sub}</span></span>
-      {active && <Check className="h-3.5 w-3.5 shrink-0" />}
+    <button onClick={onClick} className={`flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors ${active ? 'bg-panel-3' : 'hover:bg-panel-3'}`}>
+      <Mark name={mark} />
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center gap-1.5">
+          <span className="truncate text-[12.5px] text-fg">{title}</span>
+          {vision && <Eye className="h-3 w-3 shrink-0 text-faint" aria-label="Sees images" />}
+          {tag && <span className="shrink-0 rounded px-1 text-[10px] font-medium uppercase tracking-wide text-faint ring-1 ring-line-2">{tag}</span>}
+        </span>
+        <span className="block truncate text-[11px] text-faint">{sub}</span>
+      </span>
+      {active && <Check className="h-3.5 w-3.5 shrink-0 text-fg" />}
     </button>
   );
 }
@@ -243,7 +299,7 @@ function Composer() {
   return (
     <div className="p-3 pt-1.5">
       <div onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); e.stopPropagation(); addFiles([...e.dataTransfer.files]); }}
-        className="rounded-xl border border-line-2 bg-panel-2 transition-colors focus-within:border-[#3a3a3a]">
+        className="rounded-2xl border border-line-2 bg-panel-2 shadow-[0_8px_30px_-12px_rgba(0,0,0,.8)] transition-colors focus-within:border-[#3a3a3a]">
         {!!imgs.length && (
           <div className="flex gap-1.5 px-2.5 pt-2.5">
             {imgs.map((u, i) => (
@@ -258,13 +314,13 @@ function Composer() {
           onPaste={(e) => { const f = [...e.clipboardData.files]; if (f.length) { e.preventDefault(); addFiles(f); } }}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); go(); } if (e.key === 'Escape' && busy) stop(); }}
           placeholder={hasDoc ? 'Ask for an edit, a photo, a drawing…' : 'Open an image to start editing'}
-          className="block max-h-[180px] w-full resize-none bg-transparent px-3 pb-1 pt-2.5 leading-[1.5] outline-none placeholder:text-faint" />
+          className="block max-h-[180px] w-full resize-none bg-transparent px-3.5 pb-1.5 pt-3 leading-[1.5] outline-none placeholder:text-faint" />
         <div className="flex items-center gap-0.5 px-1.5 pb-1.5">
           <button title="Attach images" onClick={async () => addFiles(await pickFiles('image/*'))} className="grid h-7 w-7 place-items-center rounded-md text-faint hover:bg-panel-3 hover:text-fg"><Paperclip className="h-3.5 w-3.5" /></button>
           <Chip on={canvas && hasDoc} disabled={!hasDoc} onClick={() => setCanvas(!canvas)} title="Send a picture of the canvas with your message"><ImageIcon className="h-3 w-3" />Canvas</Chip>
           {canGenerate(cfg) && <Chip on={cfg.web} onClick={() => setCfg({ web: !cfg.web })} title="Let the model search the web (uses extra credits)"><Globe className="h-3 w-3" />Web</Chip>}
-          <ModelPicker />
           <div className="flex-1" />
+          <ModelPicker />
           {busy
             ? <button title="Stop (Esc)" onClick={stop} className="ai-pop grid h-7 w-7 place-items-center rounded-full bg-fg text-bg"><Square className="h-2.5 w-2.5 fill-current" /></button>
             : <button title="Send (Enter)" onClick={go} disabled={!ready}
@@ -278,7 +334,7 @@ function Composer() {
 function Chip({ on, disabled, onClick, title, children }: { on: boolean; disabled?: boolean; onClick: () => void; title: string; children: ReactNode }) {
   return (
     <button title={title} disabled={disabled} onClick={onClick}
-      className={`flex h-7 items-center gap-1 rounded-md px-1.5 text-[12px] transition-colors disabled:opacity-40 ${on ? 'text-fg' : 'text-faint hover:text-dim'}`}>
+      className={`flex h-7 items-center gap-1 rounded-full px-2.5 text-[12px] ring-1 transition-colors disabled:opacity-40 ${on ? 'bg-panel-3 text-fg ring-line-2' : 'text-faint ring-transparent hover:text-dim'}`}>
       {children}
     </button>
   );
@@ -310,7 +366,10 @@ export default function AIPanel() {
     <aside className="ai-panel relative flex shrink-0 flex-col border-l border-line bg-panel" style={{ width }}>
       <div onPointerDown={resize} className="absolute -left-1 top-0 z-10 h-full w-2 cursor-col-resize" />
       <header className="flex h-10 shrink-0 items-center gap-1 border-b border-line pl-3.5 pr-1.5">
-        <span className="flex-1 truncate font-medium">{turns.length ? (turns[0].text || 'Image').slice(0, 40) : 'Assistant'}</span>
+        <span className="flex min-w-0 flex-1 items-center gap-2">
+          <span className="truncate font-medium">{turns.length ? (turns[0].text || 'Image').slice(0, 40) : 'Assistant'}</span>
+          {cfg.connected && <span title={cfg.provider === 'openrouter' ? 'Connected to OpenRouter' : `Connected to ${cfg.baseUrl}`} className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400/80" />}
+        </span>
         {cfg.connected && <button title="New chat" onClick={newChat} className="grid h-7 w-7 place-items-center rounded-md text-faint hover:bg-panel-2 hover:text-fg"><Plus className="h-4 w-4" /></button>}
         {cfg.connected && <button title="Disconnect" onClick={() => { newChat(); setCfg({ key: '', connected: false }); }} className="grid h-7 w-7 place-items-center rounded-md text-faint hover:bg-panel-2 hover:text-fg"><LogOut className="h-3.5 w-3.5" /></button>}
         <button title="Close (Ctrl+K)" onClick={close} className="grid h-7 w-7 place-items-center rounded-md text-faint hover:bg-panel-2 hover:text-fg"><X className="h-4 w-4" /></button>
@@ -319,14 +378,22 @@ export default function AIPanel() {
         <div ref={list} onScroll={(e) => { const el = e.currentTarget; setPinned(el.scrollHeight - el.scrollTop - el.clientHeight < 40); }}
           className="relative min-h-0 flex-1 overflow-y-auto px-4 py-4">
           {!turns.length ? (
-            <div className="flex h-full flex-col justify-end gap-1 pb-2">
-              <p className="ai-in mb-2 px-1 text-dim">What should we make?</p>
-              {SUGGESTIONS.map(({ icon: I, text }, i) => (
-                <button key={text} onClick={() => send(text, [], useEditor.getState().hasDoc)} style={{ animationDelay: `${40 + i * 30}ms` }}
-                  className="ai-in flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[12.5px] text-dim transition-colors hover:bg-panel-2 hover:text-fg">
-                  <I className="h-3.5 w-3.5 shrink-0 text-faint" />{text}
-                </button>
-              ))}
+            <div className="flex h-full flex-col justify-center gap-5 pb-4">
+              <div className="ai-in flex flex-col items-center gap-3 text-center">
+                <span className="grid h-11 w-11 place-items-center rounded-2xl bg-panel-2 ring-1 ring-line-2"><Sparkles className="h-5 w-5 text-fg" /></span>
+                <div>
+                  <h2 className="text-[17px] font-semibold tracking-tight">What are we making?</h2>
+                  <p className="mt-1 text-[12.5px] text-faint">It can see your canvas, find photos, draw and edit layers. Every change can be undone.</p>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {SUGGESTIONS.map(({ icon: I, text }, i) => (
+                  <button key={text} onClick={() => send(text, [], useEditor.getState().hasDoc)} style={{ animationDelay: `${60 + i * 40}ms` }}
+                    className="ai-in press flex flex-col gap-2 rounded-xl border border-line bg-panel-2/60 p-3 text-left text-[12px] leading-snug text-dim transition-colors hover:border-line-2 hover:bg-panel-2 hover:text-fg">
+                    <I className="h-4 w-4 text-faint" />{text}
+                  </button>
+                ))}
+              </div>
             </div>
           ) : (
             <div className="flex flex-col gap-5">
