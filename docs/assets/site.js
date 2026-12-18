@@ -111,38 +111,37 @@ document.querySelectorAll('.reveal').forEach((el) => io.observe(el));
   new ResizeObserver(resize).observe(cv);
 })();
 
-/* Cards you can pick up. Same spring as the app's drag preview:
-   it hangs from where you grabbed it, swings with your movement, and jiggles home. */
-document.querySelectorAll('.card').forEach((el) => {
-  const tilt = parseFloat(getComputedStyle(el).getPropertyValue('--tilt')) || 0;
-  const s = { x: 0, y: 0, vx: 0, vy: 0, r: tilt, vr: 0, sc: 1, vs: 0, tx: 0, ty: 0, held: false, ox: 0, oy: 0 };
-  let raf = 0, start = { x: 0, y: 0 };
-  const step = () => {
-    s.vx = (s.vx + (s.tx - s.x) * (s.held ? 0.24 : 0.12)) * (s.held ? 0.7 : 0.78);
-    s.vy = (s.vy + (s.ty - s.y) * (s.held ? 0.24 : 0.12)) * (s.held ? 0.7 : 0.78);
-    s.x += s.vx; s.y += s.vy;
-    const swing = (s.held ? tilt * 0.3 : tilt) + clamp(-s.vx * 1.4, -24, 24);
-    s.vr = (s.vr + (swing - s.r) * 0.18) * 0.8; s.r += s.vr;
-    s.vs = (s.vs + ((s.held ? 1.05 : 1) - s.sc) * 0.25) * 0.68; s.sc += s.vs;
-    const sp = Math.min(0.06, Math.hypot(s.vx, s.vy) * 0.003);
-    el.style.transformOrigin = `${s.ox}px ${s.oy}px`;
-    el.style.transform = `translate(${s.x}px,${s.y}px) rotate(${s.r}deg) scale(${s.sc * (1 + sp)},${s.sc / (1 + sp)})`;
-    const still = !s.held && Math.abs(s.x) + Math.abs(s.y) + Math.abs(s.vx) + Math.abs(s.vy) + Math.abs(s.r - tilt) + Math.abs(s.vr) < 0.05;
-    if (still) { el.style.transform = ''; el.classList.remove('held'); raf = 0; } else raf = requestAnimationFrame(step);
-  };
-  el.addEventListener('pointerdown', (e) => {
-    if (calm || e.button !== 0) return;
-    el.setPointerCapture(e.pointerId);
-    const r = el.getBoundingClientRect();
-    s.ox = e.clientX - r.left - s.x; s.oy = e.clientY - r.top - s.y;
-    start = { x: e.clientX - s.x, y: e.clientY - s.y };
-    s.held = true; s.sc = 0.97; el.classList.add('held');
-    if (!raf) raf = requestAnimationFrame(step);
+/* Feature cards each preview the motion of the tool they describe. */
+(() => {
+  const cards = [...document.querySelectorAll('#tools .card')];
+  const demos = [
+    ['Pixel Flow', '<div class="demo demo-flow" aria-hidden="true"><span class="dot"></span></div>'],
+    ['Guide Shift', '<div class="demo demo-face" aria-hidden="true"><svg viewBox="0 0 78 48"><path d="M39 5C24 5 17 15 18 27c1 12 9 17 21 17s20-6 21-18C61 14 53 5 39 5Z"/><circle class="g1" cx="30" cy="21" r="1.7"/><circle class="g2" cx="47" cy="21" r="1.7"/><circle class="g3" cx="39" cy="29" r="1.7"/><circle cx="33" cy="36" r="1.4"/><circle cx="45" cy="36" r="1.4"/></svg></div>'],
+    ['Heal + Sample', '<div class="demo demo-heal" aria-hidden="true"><span class="spot"></span><span class="brush"></span><span class="patch"></span></div>'],
+    ['Layer Lift', '<div class="demo demo-layers" aria-hidden="true"><span></span><span></span><span></span></div>'],
+    ['Marching Ants', '<svg class="demo demo-select" viewBox="0 0 78 48" aria-hidden="true"><rect x="12" y="7" width="52" height="34" rx="3"/></svg>'],
+    ['Prompt to Layer', '<div class="demo demo-ai" aria-hidden="true"><span class="prompt"></span><span class="cursor"></span><span class="art"></span><span class="spark">✳</span></div>'],
+  ];
+  cards.forEach((card, i) => {
+    const [name, markup] = demos[i] || [];
+    if (!name) return;
+    card.dataset.motion = name.toLowerCase().replaceAll(' ', '-').replaceAll('+', 'and');
+    card.setAttribute('tabindex', '0');
+    card.setAttribute('aria-label', `${card.querySelector('h3')?.textContent}. Motion preview: ${name}.`);
+    card.insertAdjacentHTML('beforeend', `${markup}<span class="motion-name">${name}</span>`);
+    const activate = () => { if (!calm) card.classList.add('is-active'); };
+    const deactivate = () => card.classList.remove('is-active');
+    card.addEventListener('pointerenter', activate);
+    card.addEventListener('pointerleave', deactivate);
+    card.addEventListener('focus', activate);
+    card.addEventListener('blur', deactivate);
+    card.addEventListener('click', () => {
+      if (calm || matchMedia('(hover: none)').matches) return;
+      card.classList.remove('is-active');
+      requestAnimationFrame(activate);
+    });
   });
-  el.addEventListener('pointermove', (e) => { if (s.held) { s.tx = e.clientX - start.x; s.ty = e.clientY - start.y; } });
-  const drop = () => { if (!s.held) return; s.held = false; s.tx = 0; s.ty = 0; };
-  el.addEventListener('pointerup', drop); el.addEventListener('pointercancel', drop);
-});
+})();
 
 /* Before / after with live adjustments */
 (() => {

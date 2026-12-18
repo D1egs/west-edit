@@ -66,12 +66,52 @@ h3{font-size:18px;font-weight:650;line-height:1.3}
 .facts b{font:clamp(28px,3vw,38px)/1.1 Rye,Georgia,serif;font-weight:400}
 .facts span{color:var(--dim);font-size:14.5px}
 
-/* grab table: cards you can pick up */
-.table{position:relative;display:grid;grid-template-columns:repeat(3,1fr);gap:20px;touch-action:pan-y}
-.card{position:relative;padding:24px;border-radius:16px;background:var(--card);box-shadow:0 0 0 1px var(--line);cursor:var(--grab);user-select:none;-webkit-user-select:none;touch-action:none;will-change:transform;transform:rotate(var(--tilt,0deg))}
-.card.held{cursor:var(--grabbing);z-index:5;box-shadow:0 0 0 1px rgb(255 255 255/.18),0 30px 60px rgb(0 0 0/.7),0 8px 18px rgb(0 0 0/.5)}
-.card .ti{display:grid;place-items:center;width:40px;height:40px;border-radius:10px;background:#161616;margin-bottom:18px;box-shadow:inset 0 0 0 1px var(--line)}
+/* Six small motion studies, each tied to its tool. */
+.table{position:relative;display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
+.card{position:relative;isolation:isolate;overflow:hidden;padding:24px;border-radius:14px;background:var(--card);box-shadow:0 0 0 1px var(--line);transition:transform .32s var(--ease),box-shadow .32s var(--ease),background .32s;user-select:none;-webkit-user-select:none;cursor:default}
+.card:hover,.card:focus-visible{transform:translateY(-3px);background:#101010;box-shadow:0 0 0 1px rgb(255 255 255/.18),0 16px 38px rgb(0 0 0/.36)}
+.card:focus-visible{outline:2px solid #fff;outline-offset:3px}
+.card .ti{display:grid;place-items:center;width:40px;height:40px;border-radius:10px;background:#161616;margin-bottom:18px;box-shadow:inset 0 0 0 1px var(--line);transition:transform .35s var(--ease)}
+.card h3,.card p,.card .ti{position:relative;z-index:2}
 .card p{margin-top:8px;color:var(--dim);font-size:15px}
+.motion-name{display:block;margin-top:12px;color:var(--dim);font-size:10px;line-height:1.2;letter-spacing:.13em;text-transform:uppercase;opacity:.78}
+.demo{position:absolute;z-index:1;right:22px;top:24px;width:78px;height:48px;opacity:.66;pointer-events:none;color:#eee}
+.demo span{position:absolute;display:block}
+/* Pixel Flow: displaced scanline */
+.demo-flow:before,.demo-flow:after{content:"";position:absolute;left:8px;right:7px;height:1px;background:linear-gradient(90deg,transparent,#aaa 20%,#fff 55%,transparent);transform:rotate(-8deg);opacity:.65}
+.demo-flow:before{top:15px}.demo-flow:after{top:29px;left:18px}
+.demo-flow .dot{left:31px;top:19px;width:9px;height:9px;border-radius:50%;background:#fff;box-shadow:0 0 14px #fff}
+.is-active .demo-flow .dot{animation:pixel-flow .95s var(--ease) both}
+@keyframes pixel-flow{35%{transform:translateX(26px) scale(1.25, .75);border-radius:3px}to{transform:translateX(37px) scale(.5,1.3);opacity:0}}
+/* Guide Shift: five guide points reshape an outline */
+.demo-face svg{width:100%;height:100%;overflow:visible}
+.demo-face path{fill:none;stroke:#bbb;stroke-width:1.2;stroke-dasharray:3 3}
+.demo-face circle{fill:#fff;transform-box:fill-box;transform-origin:center;transition:transform .45s var(--ease)}
+.demo-face path{transform-box:fill-box;transform-origin:center;transition:transform .5s var(--ease),stroke .5s}
+.is-active .demo-face path{transform:scaleX(1.1) scaleY(.96);stroke:#fff}
+.is-active .demo-face .g1{transform:translate(-3px,1px)}.is-active .demo-face .g2{transform:translate(3px,1px)}.is-active .demo-face .g3{transform:translateY(3px)}
+/* Heal & Sample: brush crosses a mark; clean patch settles */
+.demo-heal .spot{left:18px;top:19px;width:8px;height:8px;border-radius:50%;background:#ddd;box-shadow:0 0 0 4px #7775}
+.demo-heal .brush{left:12px;top:13px;width:20px;height:20px;border:1px solid #fff;border-radius:50%;box-shadow:0 0 10px #fff5}
+.demo-heal .patch{left:49px;top:17px;width:18px;height:14px;border:1px solid #777;border-radius:3px;background:linear-gradient(135deg,#9994 25%,transparent 25% 50%,#9994 50% 75%,transparent 75%)}
+.is-active .demo-heal .brush{animation:heal-sweep .8s var(--ease) both}.is-active .demo-heal .spot{animation:spot-heal .45s .26s ease-out both}.is-active .demo-heal .patch{animation:patch-settle .5s .28s var(--ease) both}
+@keyframes heal-sweep{to{transform:translate(28px,2px) scale(.7);opacity:.2}}@keyframes spot-heal{to{transform:scale(0);opacity:0}}@keyframes patch-settle{from{transform:translate(-8px,2px);opacity:0}to{transform:none;opacity:1}}
+/* Layer Lift: sheets reorder and settle */
+.demo-layers span{left:20px;top:13px;width:37px;height:23px;border:1px solid #aaa;border-radius:3px;background:#111;transform:skewY(-12deg) rotate(-8deg);transition:transform .5s var(--ease),opacity .4s}
+.demo-layers span:nth-child(2){top:19px;left:25px;opacity:.7}.demo-layers span:nth-child(3){top:25px;left:30px;opacity:.45}
+.is-active .demo-layers span:first-child{transform:translate(-10px,-5px) skewY(-12deg) rotate(-8deg)}.is-active .demo-layers span:nth-child(2){transform:translate(3px,0) skewY(-12deg) rotate(-8deg)}.is-active .demo-layers span:nth-child(3){transform:translate(9px,5px) skewY(-12deg) rotate(-8deg)}
+/* Marching Ants: selection perimeter draws itself */
+.demo-select rect{fill:#fff0;stroke:#ddd;stroke-width:1.2;stroke-dasharray:4 3;stroke-dashoffset:0;transition:stroke-dashoffset .9s linear,fill .4s}
+.is-active .demo-select rect{animation:ants-march 1s linear infinite;fill:#fff1}
+@keyframes ants-march{to{stroke-dashoffset:-28}}
+/* Prompt to Layer: measured typing and vector line reveal */
+.demo-ai .prompt{left:4px;top:7px;width:62px;height:15px;border:1px solid #777;border-radius:5px;background:#111}
+.demo-ai .prompt:after{content:"";position:absolute;left:6px;top:6px;width:23px;height:1px;background:#ddd}
+.demo-ai .cursor{left:34px;top:10px;width:1px;height:9px;background:#fff;opacity:0}
+.demo-ai .art{left:15px;top:29px;width:30px;height:12px;border:1px solid #aaa;border-radius:3px;transform:scaleX(.2);transform-origin:left;opacity:.3}
+.demo-ai .spark{right:5px;top:30px;font-size:15px;opacity:0;transform:scale(.5)}
+.is-active .demo-ai .prompt:after{animation:prompt-type .8s steps(6,end) both}.is-active .demo-ai .cursor{animation:cursor-blink .55s steps(2,end) 3}.is-active .demo-ai .art{animation:art-draw .55s .65s var(--ease) both}.is-active .demo-ai .spark{animation:spark-in .45s .95s var(--ease) both}
+@keyframes prompt-type{to{width:42px}}@keyframes cursor-blink{50%{opacity:1}}@keyframes art-draw{to{transform:scaleX(1);opacity:.9}}@keyframes spark-in{to{opacity:.9;transform:scale(1)}}
 .table-note{margin-top:22px;color:var(--faint);font-size:14px;text-align:center}
 
 /* adjustments demo */
@@ -118,4 +158,4 @@ footer a{text-decoration:none}footer a:hover{color:var(--ink)}
   .table,.grid{grid-template-columns:1fr 1fr}.adjust{grid-template-columns:1fr}
 }
 @media (max-width:560px){.table,.grid{grid-template-columns:1fr}}
-@media (prefers-reduced-motion:reduce){.rise,.reveal{opacity:1;transform:none;animation:none;transition:none}html{scroll-behavior:auto}}
+@media (prefers-reduced-motion:reduce){.rise,.reveal{opacity:1;transform:none;animation:none;transition:none}html{scroll-behavior:auto}.card,.card *{animation:none!important;transition:none!important}}
