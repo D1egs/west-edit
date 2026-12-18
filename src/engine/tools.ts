@@ -2,6 +2,10 @@ import { faceDown, faceMove, faceUp } from './face';
 import { doc, activeLayer, pushHistory, changed, markDirty, makeCanvas, type Layer } from './doc';
 import { preview, view } from './view';
 import { brushTip, falloff } from './mask';
+import { settings as prefs } from '../settings';
+
+/** Latest pen pressure (1 for mouse and touch). */
+export const pen = { pressure: 1 };
 import { liquifyDab, liquifyAdopt } from './liquify';
 import { translateLayer, applyCrop } from './transform';
 import { useEditor, type ToolId, type Rect } from '../store';
@@ -191,18 +195,21 @@ export function toolUp() {
 function dab(x: number, y: number, vx: number, vy: number) {
   const st = stroke!;
   const { s, b } = settings();
-  const size = b.size, r = size / 2;
+  const pm = prefs().penPressure, p = pen.pressure;
+  const painting = st.tool === 'brush' || st.tool === 'eraser' || st.tool === 'clone';
+  const size = painting && (pm === 'size' || pm === 'both') ? Math.max(1, Math.round(b.size * p)) : b.size, r = size / 2;
+  const alpha = (b.flow ?? 1) * (painting && (pm === 'opacity' || pm === 'both') ? p : 1);
   switch (st.tool) {
     case 'brush': {
       const tip = brushTip(size, b.hardness, s.color);
-      st.bctx!.globalAlpha = b.flow ?? 1; // flow: paint per dab; overlapping dabs build up to the stroke opacity
+      st.bctx!.globalAlpha = alpha; // flow: paint per dab; overlapping dabs build up to the stroke opacity
       st.bctx!.drawImage(tip, x - tip.width / 2, y - tip.height / 2);
       st.bctx!.globalAlpha = 1;
       break;
     }
     case 'eraser': {
       const tip = brushTip(size, b.hardness);
-      st.bctx!.globalAlpha = b.flow ?? 1;
+      st.bctx!.globalAlpha = alpha;
       st.bctx!.drawImage(tip, x - tip.width / 2, y - tip.height / 2);
       st.bctx!.globalAlpha = 1;
       break;
@@ -219,7 +226,7 @@ function dab(x: number, y: number, vx: number, vy: number) {
       t.globalCompositeOperation = 'destination-in';
       t.drawImage(tip, 0, 0);
       t.globalCompositeOperation = 'source-over';
-      st.bctx!.globalAlpha = b.flow ?? 1;
+      st.bctx!.globalAlpha = alpha;
       st.bctx!.drawImage(tmp, Math.round(x - d / 2), Math.round(y - d / 2));
       st.bctx!.globalAlpha = 1;
       break;

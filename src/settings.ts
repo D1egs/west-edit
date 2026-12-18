@@ -18,11 +18,12 @@ export interface Settings {
   showGrid: boolean;
   snap: boolean;
   reduceMotion: boolean;
+  penPressure: 'size' | 'opacity' | 'both' | 'off'; // what pen pressure controls
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   theme: 'black', accent: 'white', uiScale: 1, canvasBg: '#050505',
-  historySteps: 40, autosaveMs: 1200, showRulers: true, showGrid: false, snap: true, reduceMotion: false,
+  historySteps: 40, autosaveMs: 1200, showRulers: true, showGrid: false, snap: true, reduceMotion: false, penPressure: 'size',
 };
 
 const THEMES: Record<ThemeId, Record<string, string>> = {

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Check } from 'lucide-react';
-import { MENUS, COMMANDS, useUI } from '../engine/commands';
+import { MENUS, COMMANDS, useUI, keyLabel } from '../engine/commands';
 import { useEditor } from '../store';
 import Logo from './Logo';
 
@@ -39,7 +39,7 @@ export default function MenuBar() {
                     className="flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] hover:bg-panel-3 hover:text-fg disabled:pointer-events-none disabled:text-faint">
                     <span className="grid w-4 place-items-center">{checked && <Check className="h-3.5 w-3.5" />}</span>
                     <span className="flex-1">{c.label}</span>
-                    {c.keys && <span className="text-[12px] tabular-nums text-faint">{c.keys}</span>}
+                    {c.keys && <span className="text-[12px] tabular-nums text-faint">{keyLabel(c.keys)}</span>}
                   </button>
                 );
               })}

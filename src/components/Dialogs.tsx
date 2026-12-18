@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Dialog, { Field, inputCls } from './Dialog';
 import NewProjectDialog from './NewProjectDialog';
 import SettingsDialog from './SettingsDialog';
 import Logo from './Logo';
 import { PromptDialog } from './Home';
-import { useUI, openDialog, COMMANDS, MENUS } from '../engine/commands';
+import { useUI, openDialog, COMMANDS, MENUS, DEFAULT_KEYS, setBinding, resetBindings, comboOf, keyLabel } from '../engine/commands';
 import { exportImage, type ExportFormat } from '../engine/io';
 import { resizeImage } from '../engine/transform';
 import * as sel from '../engine/selection';
@@ -94,16 +94,55 @@ function ResizeDialog({ onClose }: { onClose: () => void }) {
 function ShortcutsDialog({ onClose }: { onClose: () => void }) {
   const tools = [
     ['Move', 'V'], ['Marquee (Shift+M cycles)', 'M'], ['Lasso tools', 'L'], ['Wand / Quick / Selection brush', 'W'], ['Crop', 'C'],
-    ['Healing brush', 'J'], ['Clone stamp', 'S'], ['Brush', 'B'], ['Eraser', 'E'], ['Liquify', 'Y'], ['Blur / Sharpen / Smudge', 'R'],
+    ['Healing brush', 'J'], ['Clone stamp', 'S'], ['Brush', 'B'], ['Eraser', 'E'], ['Liquify / Face Reshape', 'Y'], ['Blur / Sharpen / Smudge', 'R'],
     ['Dodge / Burn / Sponge', 'O'], ['Adjustments', 'A'], ['Transform', 'T'], ['Hand (or hold Space)', 'H'], ['Zoom', 'Z'],
     ['Brush size', '[ ]'], ['Swap colours', 'X'], ['Compare with original', 'hold \\'],
   ];
-  const cmds = MENUS.flatMap((m) => m.items).filter((i) => i !== '-' && COMMANDS[i].keys && COMMANDS[i].keys!.length > 1).map((i) => [COMMANDS[i].label, COMMANDS[i].keys!]);
-  const row = ([a, b]: string[]) => <div key={a} className="flex justify-between py-1"><span className="text-dim">{a}</span><span className="tabular-nums">{b}</span></div>;
+  const [, force] = useState(0);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [q, setQ] = useState('');
+  useEffect(() => {
+    if (!editing) return;
+    const key = (e: KeyboardEvent) => {
+      e.preventDefault(); e.stopImmediatePropagation();
+      if (['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) return;
+      if (e.key === 'Escape') { setEditing(null); return; }
+      if (e.key === 'Backspace' || e.key === 'Delete') setBinding(editing, '');
+      else setBinding(editing, comboOf(e));
+      setEditing(null); force((n) => n + 1);
+    };
+    window.addEventListener('keydown', key, true);
+    return () => window.removeEventListener('keydown', key, true);
+  }, [editing]);
+  const ids = [...new Set(MENUS.flatMap((m) => m.items))].filter((i) => i !== '-' && COMMANDS[i] && COMMANDS[i].label.toLowerCase().includes(q.toLowerCase()));
+  const kbd = (k: string) => <span className="rounded-md border border-line-2 bg-panel-2 px-1.5 py-0.5 font-mono text-[11.5px] tabular-nums">{k}</span>;
   return (
-    <Dialog title="Keyboard shortcuts" onClose={onClose} width={640}>
-      <div className="grid max-h-[60vh] grid-cols-2 gap-8 overflow-y-auto">
-        <div>{tools.map(row)}</div><div>{cmds.map(row)}</div>
+    <Dialog title="Keyboard shortcuts" onClose={onClose} width={720}>
+      <div className="mb-3 flex items-center gap-2">
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search commands" className={inputCls} />
+        <button onClick={() => { resetBindings(); force((n) => n + 1); }} className="press h-9 shrink-0 rounded-lg px-3 text-dim hover:bg-panel-3 hover:text-fg">Reset all</button>
+      </div>
+      <div className="grid max-h-[60vh] grid-cols-[1fr_1.3fr] gap-8 overflow-y-auto pr-1">
+        <div>
+          <div className="mb-1.5 text-[12px] font-medium text-faint">Tools</div>
+          {tools.map(([a, b]) => <div key={a} className="flex h-8 items-center justify-between"><span className="text-dim">{a}</span>{kbd(b)}</div>)}
+        </div>
+        <div>
+          <div className="mb-1.5 text-[12px] font-medium text-faint">Commands · click a shortcut to change it</div>
+          {ids.map((id) => {
+            const c = COMMANDS[id];
+            const changed = (c.keys ?? '') !== (DEFAULT_KEYS[id] ?? '');
+            return (
+              <div key={id} className="group flex h-8 items-center justify-between gap-3">
+                <span className="truncate text-dim">{c.label}{changed && <span className="ml-1.5 text-[11px] text-faint">edited</span>}</span>
+                <button onClick={() => setEditing(id)} title="Click, then press the new keys. Backspace removes it, Esc cancels."
+                  className={`flex h-7 min-w-[64px] items-center justify-end rounded-md px-1 ${editing === id ? 'bg-accent-soft' : 'hover:bg-panel-2'}`}>
+                  {editing === id ? <span className="ai-shimmer px-1 text-[12px]">Press keys…</span> : c.keys ? kbd(keyLabel(c.keys)) : <span className="px-1 text-[12px] text-faint opacity-0 group-hover:opacity-100">Add</span>}
+                </button>
+              </div>
+            );
+          })}
+        </div>
       </div>
     </Dialog>
   );

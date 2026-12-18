@@ -18,6 +18,10 @@ import { useEditor, DEFAULT_ADJUST, type AdjustParams } from '../store';
  * shortcuts and help overlay stay consistent.
  */
 
+const isMac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform);
+/** Shortcuts are stored as Ctrl+…; on macOS they run with ⌘ and are shown with Mac symbols. */
+export const keyLabel = (k: string) => (isMac ? k.replace(/Ctrl\+/g, '⌘').replace(/Alt\+/g, '⌥').replace(/Shift\+/g, '⇧') : k);
+
 export const openDialog = (d: DialogKind) => useUI.setState({ dialog: d });
 
 export interface Command { id: string; label: string; keys?: string; run: () => void; enabled?: () => boolean }
@@ -31,7 +35,25 @@ const adjustTo = (patch: Partial<AdjustParams>) => {
 };
 
 export const COMMANDS: Record<string, Command> = {};
-const def = (c: Command) => { COMMANDS[c.id] = c; return c.id; };
+export const DEFAULT_KEYS: Record<string, string | undefined> = {};
+const def = (c: Command) => { COMMANDS[c.id] = c; DEFAULT_KEYS[c.id] = c.keys; return c.id; };
+
+// ---- user key bindings (stored on this device; '' means unbound)
+const KEYMAP = 'westedit:keys';
+function loadKeymap(): Record<string, string> { try { return JSON.parse(localStorage.getItem(KEYMAP) ?? '{}'); } catch { return {}; } }
+export function applyKeymap() {
+  const map = loadKeymap();
+  for (const id of Object.keys(COMMANDS)) COMMANDS[id].keys = id in map ? map[id] || undefined : DEFAULT_KEYS[id];
+}
+/** Bind `combo` to a command. Any other command using it is unbound, so keys never clash. */
+export function setBinding(id: string, combo: string) {
+  const map = loadKeymap();
+  for (const [other, c] of Object.entries(COMMANDS)) if (other !== id && c.keys === combo) map[other] = '';
+  map[id] = combo;
+  localStorage.setItem(KEYMAP, JSON.stringify(map));
+  applyKeymap();
+}
+export function resetBindings() { localStorage.removeItem(KEYMAP); applyKeymap(); }
 
 // File
 def({ id: 'file.new', label: 'New…', keys: 'Ctrl+N', run: () => openDialog('new') });
@@ -116,6 +138,7 @@ def({ id: 'view.clearGuides', label: 'Clear guides', run: () => { useUI.setState
 
 // Window
 def({ id: 'window.assets', label: 'Assets panel', run: () => useUI.setState({ panels: { ...ui().panels, assets: !ui().panels.assets } }) });
+def({ id: 'window.ai', label: 'Assistant', keys: 'Ctrl+K', run: () => useUI.setState({ panels: { ...ui().panels, ai: !ui().panels.ai } }) });
 def({ id: 'window.right', label: 'Properties & layers', keys: 'Tab', run: () => useUI.setState({ panels: { ...ui().panels, right: !ui().panels.right } }) });
 
 // Help
@@ -131,12 +154,14 @@ export const MENUS: { name: string; items: (string | '-')[]; checked?: Record<st
   { name: 'Filter', items: ['filter.blur', 'filter.sharpen', 'filter.skin', '-', 'filter.vignette', 'filter.grain', 'filter.gradientMap', '-', 'filter.liquify'] },
   { name: 'View', items: ['view.zoomIn', 'view.zoomOut', 'view.fit', 'view.actual', '-', 'view.before', '-', 'view.rulers', 'view.grid', 'view.snap', 'view.clearGuides'],
     checked: { 'view.rulers': () => ui().showRulers, 'view.grid': () => ui().showGrid, 'view.snap': () => ui().snap } },
-  { name: 'Window', items: ['window.assets', 'window.right'], checked: { 'window.assets': () => ui().panels.assets, 'window.right': () => ui().panels.right } },
+  { name: 'Window', items: ['window.ai', 'window.assets', 'window.right'], checked: { 'window.ai': () => ui().panels.ai, 'window.assets': () => ui().panels.assets, 'window.right': () => ui().panels.right } },
   { name: 'Help', items: ['help.shortcuts', 'help.about'] },
 ];
 
-/** Keyboard dispatch: returns true when a command handled the event. */
-export function handleShortcut(e: KeyboardEvent): boolean {
+applyKeymap();
+
+/** The text form of a key press, e.g. "Ctrl+Shift+E". */
+export function comboOf(e: KeyboardEvent): string {
   const parts: string[] = [];
   if (e.ctrlKey || e.metaKey) parts.push('Ctrl');
   if (e.altKey) parts.push('Alt');
@@ -145,7 +170,12 @@ export function handleShortcut(e: KeyboardEvent): boolean {
   if (k === '+') k = '=';
   if (e.shiftKey && e.code === 'Semicolon') k = ';';
   if (k === '_') k = '-';
-  const combo = [...parts, k].join('+');
+  return [...parts, k].join('+');
+}
+
+/** Keyboard dispatch: returns true when a command handled the event. */
+export function handleShortcut(e: KeyboardEvent): boolean {
+  const combo = comboOf(e);
   // contextual keys first
   const s = useEditor.getState();
   if (combo === 'Enter') { if (s.tool === 'crop') { commitCrop(); return true; } if (polygonOpen()) { closePolygon(); return true; } }

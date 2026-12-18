@@ -2,6 +2,15 @@
 
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.2.0] - 2026-12-18
+
+### Added
+- Assistant panel (`Ctrl+K`) using your own OpenRouter key: chat, image search (Openverse, editable licences), SVG drawing, text, adjustments, layer edits, image generation and optional web search. Auto picks the best model with vision and tool use.
+- macOS (Apple silicon and Intel) and Linux (deb, rpm, AppImage) builds.
+- Pen pressure for brush, eraser and clone stamp (size, opacity or both).
+- Rebindable keyboard shortcuts; macOS shows ⌘ ⌥ ⇧.
+- Launch screen with real progress, drop-zone frame, images that glide into place when dropped, and softer panel, card and button motion. All of it respects Reduce motion.
+
 ## [0.1.0] - 2026-12-18
 
 First public release.

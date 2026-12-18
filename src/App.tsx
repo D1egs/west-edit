@@ -9,11 +9,13 @@ import StatusBar from './components/StatusBar';
 import Home from './components/Home';
 import { lazy, Suspense } from 'react';
 const Dialogs = lazy(() => import('./components/Dialogs')); // rarely needed: loaded on first dialog
+const AIPanel = lazy(() => import('./components/AIPanel'));  // loaded the first time the assistant opens
+import { splashProgress, splashDone } from './splash';
 import Logo from './components/Logo';
 import { useEditor } from './store';
 import { useUI } from './uiState';
 import { requestRender } from './engine/view';
-import { handleShortcut } from './engine/commands';
+import { handleShortcut, comboOf, COMMANDS } from './engine/commands';
 import { isBusy } from './engine/tools';
 import { initEngine } from './engine/rust';
 import { loadWorkspace, markEdited } from './engine/projects';
@@ -26,7 +28,13 @@ function useShortcuts() {
       if ((t.tagName === 'INPUT' && (t as HTMLInputElement).type !== 'range') || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA') return;
       if (useUI.getState().dialog) return;
       const s = useEditor.getState();
-      if (s.view !== 'editor') { if ((e.ctrlKey || e.metaKey) && ['n', 'o', ','].includes(e.key.toLowerCase())) { e.preventDefault(); handleShortcut(e); } return; }
+      if (s.view !== 'editor') {
+        // the workspace screen only has New, Open and Settings, whatever keys they are bound to
+        const c = comboOf(e);
+        const hit = ['file.new', 'file.open', 'edit.settings'].find((id) => COMMANDS[id].keys === c);
+        if (hit) { e.preventDefault(); COMMANDS[hit].run(); }
+        return;
+      }
       if (e.code === 'Space') { keys.space = true; e.preventDefault(); return; }
       if (e.key === '\\' && !e.ctrlKey) { if (!s.showBefore) { s.set({ showBefore: true }); requestRender(true); } return; }
       if (!isBusy() && handleShortcut(e)) { e.preventDefault(); return; }
@@ -67,25 +75,30 @@ export default function App() {
   useShortcuts();
 
   useEffect(() => {
-    Promise.all([initEngine(), loadWorkspace()]).then(() => setReady('ok')).catch((e) => setReady(String(e?.message ?? e)));
+    let n = 0;
+    const step = () => splashProgress(0.15 + (++n / 2) * 0.75);
+    Promise.all([initEngine().then(step), loadWorkspace().then(step)])
+      .then(() => { setReady('ok'); splashDone(); })
+      .catch((e) => { setReady(String(e?.message ?? e)); splashDone(); });
   }, []);
   useEffect(() => { if (rev) markEdited(); }, [rev]);
   useEffect(() => { requestRender(true); }, [tool, ui.showGrid, ui.showRulers, ui.guides, view]);
   useEffect(() => { if (tool !== 'face') endFace(); }, [tool]); // leaving the tool keeps the result
 
+  if (ready === 'loading') return null; // the launch screen in index.html covers this
   if (ready !== 'ok') {
     return (
       <div className="grid h-full place-items-center">
         <div className="flex flex-col items-center gap-3 text-dim">
           <Logo size={40} />
-          {ready === 'loading' ? 'Starting engine…' : <span className="text-red-400">Could not start the image engine: {ready}</span>}
+          <span className="text-red-400">Could not start the image engine: {ready}</span>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="flex h-full flex-col" onContextMenu={(e) => e.preventDefault()}>
+    <div className="app-in flex h-full flex-col" onContextMenu={(e) => e.preventDefault()}>
       {view === 'home' ? <Home /> : (<>
         <MenuBar />
         <TopBar />
@@ -97,6 +110,7 @@ export default function App() {
             <CanvasView />
           </div>
           {ui.panels.right && <RightPanel />}
+          {ui.panels.ai && <Suspense fallback={null}><AIPanel /></Suspense>}
         </div>
         <StatusBar />
       </>)}

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Check } from 'lucide-react';
 import Dialog from './Dialog';
-import { Slider } from './ui';
+import { Slider, Segmented } from './ui';
 import {
   useSettings, updateSettings, resetSettings, THEME_LABELS, ACCENT_LABELS, accentSwatch, type ThemeId, type AccentId,
 } from '../settings';
@@ -70,6 +70,12 @@ export default function SettingsDialog({ onClose }: { onClose: () => void }) {
         <Row label="Show rulers by default"><Switch value={s.showRulers} onChange={(v) => { updateSettings({ showRulers: v }); useUI.setState({ showRulers: v }); }} /></Row>
         <Row label="Show grid by default"><Switch value={s.showGrid} onChange={(v) => { updateSettings({ showGrid: v }); useUI.setState({ showGrid: v }); }} /></Row>
         <Row label="Snap to guides and edges"><Switch value={s.snap} onChange={(v) => { updateSettings({ snap: v }); useUI.setState({ snap: v }); }} /></Row>
+
+        <Heading>Pen</Heading>
+        <Row label="Pen pressure controls" hint="Graphics tablets and styluses">
+          <div className="w-64"><Segmented value={s.penPressure} onChange={(v) => updateSettings({ penPressure: v })}
+            options={[{ value: 'size', label: 'Size' }, { value: 'opacity', label: 'Opacity' }, { value: 'both', label: 'Both' }, { value: 'off', label: 'Off' }]} /></div>
+        </Row>
 
         <Heading>Performance</Heading>
         <Row label="Undo steps" hint="More steps use more memory">

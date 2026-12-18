@@ -3,10 +3,30 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
     <title>West Edit</title>
     <link rel="icon" href="/logo.png" />
+    <style>
+      /* Launch screen. Painted before any script loads. It stays invisible for the
+         first 250 ms, so fast launches never flash it, and its bar shows real progress. */
+      html, body { background: #000; margin: 0; height: 100%; }
+      #splash { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: #000;
+        transition: opacity 250ms cubic-bezier(0.4, 0, 1, 1), transform 250ms cubic-bezier(0.4, 0, 1, 1); }
+      #splash .mark { display: flex; flex-direction: column; align-items: center; gap: 26px;
+        opacity: 0; animation: splash-in 420ms cubic-bezier(0.22, 1, 0.36, 1) 250ms forwards; }
+      #splash img { width: 44px; height: 44px; }
+      #splash .bar { width: 120px; height: 1px; background: rgba(255,255,255,.12); overflow: hidden; border-radius: 1px; }
+      #splash .fill { height: 100%; width: 100%; background: rgba(255,255,255,.7); transform: scaleX(.08); transform-origin: left;
+        transition: transform 300ms cubic-bezier(0.23, 1, 0.32, 1); }
+      #splash.done { opacity: 0; transform: scale(1.02); pointer-events: none; }
+      @keyframes splash-in { from { opacity: 0; transform: translateY(4px) scale(.96); } to { opacity: 1; transform: none; } }
+      @media (prefers-reduced-motion: reduce) { #splash .mark { animation: none; opacity: 1; } #splash, #splash .fill { transition: none; } }
+    </style>
   </head>
   <body>
+    <div id="splash" aria-hidden="true">
+      <div class="mark"><img src="/logo.png" alt="" /><div class="bar"><div class="fill"></div></div></div>
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

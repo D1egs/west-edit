@@ -1,17 +1,37 @@
 name: Release
 
-# Push a tag like v0.2.0 (matching the version in src-tauri/tauri.conf.json)
-# to build the Windows installers and attach them to a draft GitHub release.
+# Push a tag like v0.2.0 (matching the version in src-tauri/tauri.conf.json) to
+# build every installer and attach them to a draft GitHub release.
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
-  windows:
-    runs-on: windows-latest
+  build:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows x64
+            os: windows-latest
+            args: --bundles nsis,msi
+          - name: macOS Apple silicon
+            os: macos-latest
+            target: aarch64-apple-darwin
+            args: --target aarch64-apple-darwin --bundles app,dmg
+          - name: macOS Intel
+            os: macos-latest
+            target: x86_64-apple-darwin
+            args: --target x86_64-apple-darwin --bundles app,dmg
+          - name: Linux x64
+            os: ubuntu-22.04
+            args: --bundles deb,rpm,appimage
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -19,9 +39,17 @@ jobs:
           node-version: lts/*
           cache: npm
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+          key: ${{ matrix.target }}
+      - name: Linux system libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
       - run: npm ci
       - uses: tauri-apps/tauri-action@v1
         env:
@@ -29,6 +57,12 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: West Edit v__VERSION__
-          releaseBody: See CHANGELOG.md for what changed. Download the setup .exe below to install.
+          releaseBody: |
+            **Windows:** download the `x64-setup.exe`.
+            **macOS:** `aarch64.dmg` for Apple silicon, `x64.dmg` for Intel. The app is not notarized yet: right-click it and choose Open the first time.
+            **Linux:** `.deb` (Debian, Ubuntu), `.rpm` (Fedora) or `.AppImage` (any distribution).
+
+            See CHANGELOG.md for what changed.
           releaseDraft: true
           prerelease: false
+          args: ${{ matrix.args }}

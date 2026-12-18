@@ -12,9 +12,9 @@ interface UIState {
   showGrid: boolean;
   snap: boolean;
   guides: { axis: 'h' | 'v'; pos: number }[];
-  panels: { assets: boolean; right: boolean };
+  panels: { assets: boolean; right: boolean; ai: boolean };
 }
 export const useUI = create<UIState>(() => ({
-  dialog: null, showRulers: settings().showRulers, showGrid: settings().showGrid, snap: settings().snap, guides: [], panels: { assets: true, right: true },
+  dialog: null, showRulers: settings().showRulers, showGrid: settings().showGrid, snap: settings().snap, guides: [], panels: { assets: true, right: true, ai: false },
 }));
 export const ui = () => useUI.getState();

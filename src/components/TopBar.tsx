@@ -1,5 +1,5 @@
 import {
-  Undo2, Redo2, Home, FolderOpen, Download, ZoomIn, ZoomOut, Maximize, SplitSquareHorizontal, X, Plus, Circle, PanelLeft, PanelRight,
+  Undo2, Redo2, Home, FolderOpen, Download, ZoomIn, ZoomOut, Maximize, SplitSquareHorizontal, X, Plus, Circle, PanelLeft, PanelRight, MessageSquare,
 } from 'lucide-react';
 import { useEditor } from '../store';
 import { undo, redo } from '../engine/doc';
@@ -38,9 +38,10 @@ export default function TopBar() {
       <div className="ml-auto flex items-center gap-1">
         <IconBtn title="Toggle assets panel" active={panels.assets} onClick={() => useUI.setState({ panels: { ...panels, assets: !panels.assets } })}><PanelLeft className="h-4 w-4" /></IconBtn>
         <IconBtn title="Toggle right panels (Tab)" active={panels.right} onClick={() => useUI.setState({ panels: { ...panels, right: !panels.right } })}><PanelRight className="h-4 w-4" /></IconBtn>
+        <IconBtn title="Assistant (Ctrl+K)" active={panels.ai} onClick={() => useUI.setState({ panels: { ...panels, ai: !panels.ai } })}><MessageSquare className="h-4 w-4" /></IconBtn>
         <div className="mx-1 h-5 w-px bg-line" />
         <button disabled={!s.hasDoc} onClick={() => openDialog('export')}
-          className="flex h-8 items-center gap-2 rounded-lg bg-accent px-4 font-semibold text-on-accent transition-colors hover:bg-accent-2 disabled:opacity-40">
+          className="press flex h-8 items-center gap-2 rounded-lg bg-accent px-4 font-semibold text-on-accent transition-colors hover:bg-accent-2 disabled:opacity-40">
           <Download className="h-3.5 w-3.5" />Export
         </button>
       </div>

@@ -53,7 +53,7 @@ export function Btn({ children, onClick, primary, disabled, title, className = '
   return (
     <button
       title={title} disabled={disabled} onClick={onClick}
-      className={`flex h-9 items-center justify-center gap-1.5 rounded-lg px-3.5 text-[13px] transition-colors disabled:opacity-35 disabled:pointer-events-none ${
+      className={`press flex h-9 items-center justify-center gap-1.5 rounded-lg px-3.5 text-[13px] disabled:opacity-35 disabled:pointer-events-none ${
         primary ? 'bg-accent font-semibold text-on-accent hover:bg-accent-2' : 'border border-line-2 text-fg hover:bg-panel-2'} ${className}`}
     >{children}</button>
   );

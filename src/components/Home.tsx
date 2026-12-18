@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Plus, Upload, Home, LayoutGrid, Folder, FolderPlus, Search, MoreVertical, Pencil, Copy, Trash2, FolderInput,
   ArrowDownUp, History, X, ImageIcon, ChevronRight, Settings,
@@ -35,6 +35,9 @@ export default function HomeScreen() {
   const [rename, setRename] = useState<ProjectMeta | null>(null);
   const [folderDlg, setFolderDlg] = useState(false);
   const [dropping, setDropping] = useState(false);
+  // cards rise in on first view only, never on search or sort
+  const [intro, setIntro] = useState(true);
+  useEffect(() => { const t = setTimeout(() => setIntro(false), 700); return () => clearTimeout(t); }, []);
   const [busy, setBusy] = useState(false);
   const [dismissRecovery, setDismissRecovery] = useState(false);
 
@@ -134,9 +137,9 @@ export default function HomeScreen() {
           {isHome && !query && (
             <section className="mb-10">
               <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))' }}>
-                {quick.map((q) => (
-                  <button key={q.title} onClick={q.run}
-                    className="group flex items-center gap-4 rounded-xl border border-line bg-panel p-4 text-left transition-colors hover:border-line-2 hover:bg-panel-2">
+                {quick.map((q, i) => (
+                  <button key={q.title} onClick={q.run} style={intro ? { animationDelay: `${i * 30}ms` } : undefined}
+                    className={`${intro ? 'ai-in' : ''} press group flex items-center gap-4 rounded-xl border border-line bg-panel p-4 text-left hover:border-line-2 hover:bg-panel-2`}>
                     <span className="grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-panel-3 text-fg transition-colors group-hover:bg-accent group-hover:text-on-accent">
                       <q.icon className="h-5 w-5" strokeWidth={1.75} />
                     </span>
@@ -172,8 +175,8 @@ export default function HomeScreen() {
             </div>
           ) : (
             <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))' }}>
-              {shown.map((p) => (
-                <div key={p.id} className="group relative overflow-visible rounded-xl border border-line bg-panel transition-colors hover:border-line-2" draggable onDragStart={(e) => e.dataTransfer.setData('text/ilab-project', p.id)}>
+              {shown.map((p, i) => (
+                <div key={p.id} style={intro ? { animationDelay: `${60 + Math.min(i, 8) * 30}ms` } : undefined} className={`${intro ? 'ai-in' : ''} group relative overflow-visible rounded-xl border border-line bg-panel transition-colors hover:border-line-2`} draggable onDragStart={(e) => e.dataTransfer.setData('text/ilab-project', p.id)}>
                   <button onClick={() => openProject(p.id)}
                     className="block aspect-[16/10] w-full overflow-hidden rounded-t-xl"
                     style={{ background: 'repeating-conic-gradient(#121212 0 25%, #181818 0 50%) 0 0/14px 14px' }}>
@@ -216,8 +219,12 @@ export default function HomeScreen() {
         </div>
 
         {(dropping || busy) && (
-          <div className="pointer-events-none absolute inset-4 grid place-items-center rounded-2xl border border-dashed border-faint bg-black/70 backdrop-blur-sm">
-            <div className="text-[15px] font-semibold">{busy ? 'Importing…' : 'Drop to import'}</div>
+          <div className="drop-zone bg-black/60">
+            <div className="flex flex-col items-center gap-2">
+              <Upload className="h-5 w-5 text-dim" strokeWidth={1.5} />
+              <div className="text-[14px] font-medium">{busy ? 'Importing…' : 'Drop to import'}</div>
+              {!busy && <div className="text-[12px] text-faint">Each image becomes its own project</div>}
+            </div>
           </div>
         )}
       </main>

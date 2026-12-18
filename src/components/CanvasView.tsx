@@ -1,6 +1,11 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { ImagePlus } from 'lucide-react';
+import { doc } from '../engine/doc';
+import { useWorkspace } from '../engine/projects';
 import { attachView, view, screenToDoc, setZoom, requestRender, preview, fitView, snap, RULER } from '../engine/view';
-import { toolDown, toolMove, toolUp } from '../engine/tools';
+import { toolDown, toolMove, toolUp, pen } from '../engine/tools';
+
+const pressureOf = (e: PointerEvent) => (e.pointerType === 'pen' ? Math.max(0.05, e.pressure || 0.5) : 1);
 import { selectMove, polygonOpen, closePolygon } from '../engine/selectTools';
 import { openFiles, placeFiles } from '../engine/io';
 import { useEditor, brushFor } from '../store';
@@ -9,12 +14,53 @@ import { placeProjectAsset } from './AssetsPanel';
 
 export const keys = { space: false };
 const SNAPPED = new Set(['marquee', 'ellipse', 'crop', 'polygon', 'move']);
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Dropped images glide into the spot where they will sit (fade, scale and a short
+ * de-blur), then become layers. Several files are staggered by 40 ms.
+ */
+async function flyIn(host: HTMLElement, files: File[]) {
+  const imgs = files.filter((f) => f.type.startsWith('image/'));
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.classList.contains('reduce-motion');
+  if (reduce || !doc.width) { await placeFiles(imgs); return; }
+  await Promise.all(imgs.map(async (f, i) => {
+    const bmp = await createImageBitmap(f);
+    const k = Math.min(1, doc.width / bmp.width, doc.height / bmp.height);
+    const w = bmp.width * k, h = bmp.height * k;
+    bmp.close();
+    const el = document.createElement('img');
+    el.src = URL.createObjectURL(f);
+    Object.assign(el.style, {
+      position: 'absolute', zIndex: '20', pointerEvents: 'none',
+      left: `${view.panX + ((doc.width - w) / 2) * view.zoom}px`, top: `${view.panY + ((doc.height - h) / 2) * view.zoom}px`,
+      width: `${w * view.zoom}px`, height: `${h * view.zoom}px`, animationDelay: `${Math.min(i, 5) * 40}ms`,
+    });
+    el.className = 'land';
+    host.appendChild(el);
+    await sleep(300 + Math.min(i, 5) * 40);
+    return el;
+  })).then(async (els) => {
+    await placeFiles(imgs);
+    requestAnimationFrame(() => els.forEach((el) => { URL.revokeObjectURL(el.src); el.remove(); }));
+  });
+}
 
 export default function CanvasView() {
   const wrap = useRef<HTMLDivElement>(null);
   const cv = useRef<HTMLCanvasElement>(null);
   const tool = useEditor((s) => s.tool);
   useUI((u) => u.showRulers);
+  const [dragging, setDragging] = useState(false);
+  const depth = useRef(0);
+  const hasDoc = useEditor((s) => s.hasDoc);
+  // each newly opened document lands softly instead of popping in
+  const active = useWorkspace((w) => w.active);
+  useEffect(() => {
+    const c = cv.current;
+    if (!c || !active) return;
+    c.classList.remove('land'); void c.offsetWidth; c.classList.add('land');
+  }, [active]);
 
   useEffect(() => {
     const el = wrap.current!, c = cv.current!;
@@ -44,6 +90,7 @@ export default function CanvasView() {
 
     const down = (e: PointerEvent) => {
       if (!useEditor.getState().hasDoc) return;
+      pen.pressure = pressureOf(e);
       const { sx, sy } = local(e);
       const t = useEditor.getState().tool;
       // drag a new guide out of a ruler
@@ -92,7 +139,7 @@ export default function CanvasView() {
       preview.pointer = screenToDoc(sx, sy);
       if (drawing) {
         const evs = e.getCoalescedEvents?.() ?? [];
-        for (const ev of evs.length ? evs : [e]) { const q = local(ev); const d = docPt(q.sx, q.sy); toolMove(d.x, d.y, ev.shiftKey); }
+        for (const ev of evs.length ? evs : [e]) { pen.pressure = pressureOf(ev); const q = local(ev); const d = docPt(q.sx, q.sy); toolMove(d.x, d.y, ev.shiftKey); }
       } else if (polygonOpen()) selectMove(p.x, p.y, e.shiftKey);
       requestRender();
     };
@@ -152,16 +199,28 @@ export default function CanvasView() {
       ref={wrap}
       className="relative min-w-0 flex-1 overflow-hidden bg-bg"
       onDragOver={(e) => e.preventDefault()}
+      onDragEnter={(e) => { if (e.dataTransfer.types.includes('Files')) { depth.current++; setDragging(true); } }}
+      onDragLeave={() => { if (--depth.current <= 0) { depth.current = 0; setDragging(false); } }}
       onDrop={(e) => {
         e.preventDefault();
+        depth.current = 0; setDragging(false);
         const id = e.dataTransfer.getData('text/ilab-project');
         if (id) { placeProjectAsset(id); return; }
         const files = [...e.dataTransfer.files];
         // with a document open, dropped images are placed as layers; hold Alt to open them as new documents
-        if (useEditor.getState().hasDoc && !e.altKey) placeFiles(files); else openFiles(files);
+        if (useEditor.getState().hasDoc && !e.altKey) flyIn(wrap.current!, files); else openFiles(files);
       }}
     >
       <canvas ref={cv} className="absolute inset-0 touch-none" style={{ cursor }} />
+      {dragging && (
+        <div className="drop-zone">
+          <div className="flex flex-col items-center gap-2 text-center">
+            <ImagePlus className="h-5 w-5 text-dim" strokeWidth={1.5} />
+            <div className="font-medium">{hasDoc ? 'Drop to add as a layer' : 'Drop to open'}</div>
+            {hasDoc && <div className="text-[12px] text-faint">Hold Alt to open as a new document</div>}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

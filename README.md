@@ -6,7 +6,7 @@
 
 **A fast, lightweight photo editor with a Rust core.**
 
-A 1.6 MB installer. Opens in under half a second. No account, no cloud, no telemetry.
+A 1.6 MB installer. Opens in under half a second. Windows, macOS and Linux. No account, no telemetry.
 
 [![CI](https://github.com/D1egs/west-edit/actions/workflows/ci.yml/badge.svg)](https://github.com/D1egs/west-edit/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/D1egs/west-edit?include_prereleases&label=release&color=000)](https://github.com/D1egs/west-edit/releases)
@@ -59,16 +59,31 @@ Most photo editors are either heavy suites or thin web toys. West Edit sits in b
 - Rulers, guides, grid and snapping. Crop, resize, rotate, flip, layer transform.
 - Export PNG, JPG and WebP with quality and scale. Save `.wedit` project files.
 
+**Assistant** (optional, bring your own OpenRouter key)
+- A chat panel beside the canvas (`Ctrl+K`). Ask in plain words: it finds photos, draws vector art, adds text, adjusts colour and edits layers for you.
+- **Auto** picks the strongest current model that can both see images and use tools, or choose any model yourself.
+- Finds photos on Openverse, limited to Creative Commons licences that allow editing; each layer is named with the creator and licence.
+- Draws SVG (logos, icons, shapes, frames) straight onto a new layer; can generate images with an image model; optional web search.
+- It can look at your canvas, and every AI edit is a normal history step, so `Ctrl+Z` undoes it.
+
 **Make it yours**
 - Themes (Black, Graphite, Midnight), six accent colours, interface scale, canvas backdrop, reduce motion.
-- Undo depth, autosave delay, and default rulers, grid and snapping in **Settings** (`Ctrl+,`).
+- Undo depth, autosave delay, pen pressure (size, opacity or both), and default rulers, grid and snapping in **Settings** (`Ctrl+,`).
+- Every menu shortcut can be rebound in **Help → Keyboard shortcuts**.
 - The tools bar collapses to icons or expands to show every tool by name.
 
 ## Download
 
-Get the latest installer from **[Releases](https://github.com/D1egs/west-edit/releases)**. Windows 10 and 11 (x64). WebView2 is already part of Windows 11; the installer fetches it on Windows 10 if needed.
+Get the latest version from **[Releases](https://github.com/D1egs/west-edit/releases)**.
 
-The installer is not code-signed yet, so Windows SmartScreen may warn the first time. Choose **More info → Run anyway**, or build it yourself from source.
+| Platform | File | Notes |
+|---|---|---|
+| Windows 10 / 11 | `West.Edit_x.y.z_x64-setup.exe` | Not code-signed yet: SmartScreen may warn, choose **More info → Run anyway**. |
+| macOS 11+ (Apple silicon) | `West.Edit_x.y.z_aarch64.dmg` | Not notarized yet: right-click the app and choose **Open** the first time. |
+| macOS 11+ (Intel) | `West.Edit_x.y.z_x64.dmg` | Same as above. |
+| Linux | `.deb`, `.rpm` or `.AppImage` | Needs WebKitGTK 4.1 (preinstalled on current Ubuntu, Fedora and Debian). |
+
+Each platform uses the system's own web view (WebView2, WKWebView, WebKitGTK), so nothing like a bundled Chromium is shipped.
 
 ## Keyboard shortcuts
 
@@ -86,13 +101,14 @@ The installer is not code-signed yet, so Windows SmartScreen may warn the first 
 | Blur, sharpen, smudge | `R` | | Brush size | `[` / `]` |
 | Dodge, burn, sponge | `O` | | Compare with original | hold `\` |
 | Adjustments / transform | `A` / `T` | | Pan | hold `Space` |
+| | | | Assistant | `Ctrl+K` |
 | Hand / zoom | `H` / `Z` | | Settings | `Ctrl+,` |
 
-`Shift` + a tool key cycles through its group. The full list is in **Help → Keyboard shortcuts** (`Ctrl+/`).
+On macOS, `Ctrl` means `⌘`. `Shift` + a tool key cycles through its group. The full list is in **Help → Keyboard shortcuts** (`Ctrl+/`).
 
 ## Build from source
 
-You need [Node.js](https://nodejs.org) 20+, [Rust](https://rustup.rs) stable and, on Windows, the MSVC build tools.
+You need [Node.js](https://nodejs.org) 20+ and [Rust](https://rustup.rs) stable, plus the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your system (MSVC build tools on Windows, Xcode command line tools on macOS, WebKitGTK 4.1 on Linux).
 
 ```sh
 git clone https://github.com/D1egs/west-edit.git
@@ -119,6 +135,7 @@ engine/        Rust image engine (no dependencies): filters, curves, liquify,
 src/           Interface: React + TypeScript + Tailwind, state in Zustand.
   engine/      Document model, history, tools, renderer, and the bridge to Rust.
   components/  Panels, dialogs and the canvas.
+  ai/          Assistant: OpenRouter client, model choice, editor tools.
 src-tauri/     Tauri 2 desktop shell: window, file dialogs, scoped file access.
 ```
 
@@ -126,7 +143,8 @@ Pixel work that touches the whole image runs in Rust. The canvas renderer and br
 
 ## Privacy and security
 
-- West Edit makes **no network requests**. Projects live on your computer.
+- Projects live on your computer. West Edit has no account and sends no telemetry.
+- The app only goes online when you use the assistant: chat goes straight to OpenRouter with your key, and image search goes to Openverse. Your key is stored only on your computer.
 - The desktop app can write files only to Desktop, Pictures, Documents and Downloads, plus wherever you choose in a save dialog.
 - Found a vulnerability? Please report it privately; see [SECURITY.md](SECURITY.md).
 
@@ -137,9 +155,8 @@ Honest list of what is not built yet:
 - Adjustment layers, HSL per colour, colour balance, LUTs
 - Spot healing and patch tool; mesh, perspective and puppet warp
 - Automatic face and subject detection (needs a bundled on-device model)
-- Pen pressure, brush stabilisation, custom brush tips
-- Customisable keyboard shortcuts
-- PSD import, macOS and Linux builds
+- Brush stabilisation, custom brush tips
+- PSD import; code signing and notarization for the installers
 
 ## Contributing
 
