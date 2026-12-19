@@ -239,7 +239,7 @@ const scene = photoP.then((img) => {
   // press-and-drag on a pad, with pointer capture; hover for a mouse with no button down
   const drag = (el, cv, h) => {
     let on = false;
-    el.addEventListener('pointerdown', (e) => { if (e.button || e.target.closest('button,[contenteditable]')) return; el.setPointerCapture(e.pointerId); on = true; e.preventDefault(); h.down?.(at(e, cv), e); });
+    el.addEventListener('pointerdown', (e) => { if (e.button || e.target.closest('button,[contenteditable]')) return; try { el.setPointerCapture(e.pointerId); } catch { /* synthetic */ }; on = true; e.preventDefault(); h.down?.(at(e, cv), e); });
     el.addEventListener('pointermove', (e) => { const p = at(e, cv); if (on) h.move?.(p, e); else if (e.pointerType === 'mouse') h.hover?.(p, e); });
     const end = (e) => { if (!on) return; on = false; h.up?.(e); };
     el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end); el.addEventListener('lostpointercapture', end);
@@ -609,7 +609,7 @@ const scene = photoP.then((img) => {
     let start = { x: 0, y: 0 };
     el.addEventListener('pointerdown', (e) => {
       if (calm || e.button !== 0 || e.target.closest('.pad')) return;
-      el.setPointerCapture(e.pointerId);
+      try { el.setPointerCapture(e.pointerId); } catch { /* synthetic */ };
       const r = el.getBoundingClientRect(); b.w = el.offsetWidth; b.h = el.offsetHeight;
       b.ox = clamp(e.clientX - r.left, 0, b.w); b.oy = clamp(e.clientY - r.top, 0, b.h);
       start = { x: e.clientX - b.x, y: e.clientY - b.y }; b.tx = b.x; b.ty = b.y;
@@ -762,7 +762,7 @@ const scene = photoP.then((img) => {
   let tdrag = null;
   textsEl.addEventListener('pointerdown', (e) => {
     const el = e.target.closest('.ed-text'); if (!el || el.isContentEditable || e.button) return;
-    e.preventDefault(); e.stopPropagation(); el.setPointerCapture(e.pointerId);
+    e.preventDefault(); e.stopPropagation(); try { el.setPointerCapture(e.pointerId); } catch { /* synthetic */ };
     const t = st.texts.find((x) => x.id === +el.dataset.id); tdrag = { el, t, sx: e.clientX, sy: e.clientY, x: t.x, y: t.y, moved: false };
   });
   textsEl.addEventListener('pointermove', (e) => {
@@ -922,212 +922,647 @@ const scene = photoP.then((img) => {
   set(0.5, 0.5); apply();
 })();
 
-/* Easter egg: type "west" anywhere. A short, harmless heist movie: the page glitches and its
-   text turns to code, digital rain pours, a terminal breaks in while a radar traces the network,
-   the rain collapses into WEST EDIT, the camera flies through the title into a full-screen
-   West Edit that boots and edits a photo by itself, then pulls back out and lands on the page's
-   own editor. Esc or a click skips to that end state. All page text is restored exactly. */
+/* Easter egg: type "west" anywhere. A 25-second title sequence in five acts:
+   I   Intrusion: the page glitches, a CRT powers on, rain falls through light, a terminal breaks in
+       and a radar traces the network.
+   II  Proof: three kinetic-type cards, cut together with whip pans.
+   III Title: decryption, a datamosh, the rain converges into WEST EDIT and hits.
+   IV  Flight: the CRT drops out and back in over a wireframe flythrough of the photo's own
+       heightmap, then a portal opens on the title.
+   V   The app: a full-screen copy of the page's editor boots and edits by itself, then the camera
+       pulls back and lands exactly on the real editor.
+   Pictures go through one WebGL post pass (barrel, chromatic aberration, phosphor bloom, scanlines,
+   CRT power, datamosh, motion blur), with a plain canvas fallback. Sound is synthesized live with
+   WebAudio and starts only from the keystrokes that typed "west". Esc or a click skips. */
 (() => {
-  const GLY = 'アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワン$★✦▚▞▖▘▝▗#*+WESTEDIT01';
+  const MUTE = 'westedit.egg.muted';
+  const GLY = 'アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワン#*+=<>WESTEDIT01';
   const CODE = '{}[]()<>;=+-*/&|!?$#%@01ABCDEFabcdef';
   const LINES = ['> connecting to localhost… ok', '> injecting Rust engine… liquify.wasm ok', '> bypassing bloat… 0 MB of Electron found', '> uploading your photos… 0 KB (they stay on your computer)', '> unlocking 18 filters… done'];
   const FACTS = ['installer      1.6 MB', 'cold start     0.3 s', 'engine         Rust → wasm', 'filters        18', 'face mesh      21 points', 'telemetry      none', 'account        none', 'licence        MIT', 'workspaces     image · gif · video', 'gif encoder    rust, per-frame palettes', 'video export   h.264 + aac', 'liquify        lossless restore', 'undo           every step', 'platforms      win · mac · linux', 'web view       system (no chromium)'];
-  let run = null, buf = '', audio = null;
-  const blip = (f, d = 0.06, type = 'square', g = 0.03) => {
-    if (!navigator.userActivation?.hasBeenActive) return;
-    try {
-      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
-      const o = audio.createOscillator(), v = audio.createGain(), t = audio.currentTime;
-      o.type = type; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(Math.max(40, f * 0.5), t + d);
-      v.gain.setValueAtTime(g, t); v.gain.exponentialRampToValueAtTime(0.0001, t + d);
-      o.connect(v).connect(audio.destination); o.start(t); o.stop(t + d + 0.02);
-    } catch { /* silent */ }
-  };
+  const KINE = [['0 MB', 'OF ELECTRON'], ['167 KB', 'RUST ENGINE, IN WEBASSEMBLY'], ['NEVER LEAVE', 'YOUR PHOTOS STAY ON YOUR COMPUTER']];
+  // the timeline, in ms
+  const A = { on: 900, term: 1700, trace: 4300, w1: 6600, w2: 7900, w3: 9200, w4: 10500, mosh: 11500, conv: 11700, boom: 12700, off: 14000, on2: 14350, title2: 15400, portal: 16500, app: 16500, back: 22300 };
+  const WHIP = 420;
+  let run = null, buf = '';
   const ease2 = (t) => { t = clamp(t, 0, 1); return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; };
+  const backOut = (t) => { t = clamp(t, 0, 1) - 1; return 1 + 2.2 * t * t * t + 1.2 * t * t; };
+  const seg = (t, a, b) => clamp((t - a) / (b - a), 0, 1);
+
+  /* ---------------- sound: a small WebAudio engine ----------------
+     master: buses -> compressor -> master gain -> limiter. A ducking bus carries the beds; a
+     convolution reverb (impulse response generated here) takes sends. No square waves. */
+  const S = (() => {
+    let c = null, comp, out, duck, bed, fx, verb, nb = null, gb = null, level = 0.75;
+    const live = new Set();
+    let muted = localStorage.getItem(MUTE) === '1';
+    const T = (at) => c.currentTime + (at || 0);
+    const gain = (v = 1) => { const g = c.createGain(); g.gain.value = v; return g; };
+    const biq = (type, f, q = 0.7) => { const b = c.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; return b; };
+    const keep = (n, end) => { live.add(n); n.onended = () => live.delete(n); return n; };
+    const osc = (type, f, t, end) => { const o = c.createOscillator(); o.type = type; o.frequency.setValueAtTime(f, t); o.start(t); o.stop(end); return keep(o); };
+    const nz = (t, end, off = Math.random()) => { const s = c.createBufferSource(); s.buffer = nb; s.loop = true; s.start(t, off * 1.9); s.stop(end); return keep(s); };
+    const env = (p, t, a, peak, d) => { p.setValueAtTime(0.0001, t); p.exponentialRampToValueAtTime(peak, t + a); p.exponentialRampToValueAtTime(0.0001, t + a + d); };
+    const route = (n, o = {}) => {
+      const p = c.createStereoPanner ? c.createStereoPanner() : gain(); if (p.pan) p.pan.value = o.pan || 0;
+      n.connect(p); p.connect(gain(o.dry ?? 1)).connect(o.bus || fx);
+      if (o.wet) p.connect(gain(o.wet)).connect(verb);
+      return p;
+    };
+    const init = (vol) => {
+      level = vol;
+      if (!c) {
+        try { c = new (window.AudioContext || window.webkitAudioContext)(); } catch { return false; }
+        const set = (n, o) => { for (const k in o) n[k].value = o[k]; return n; };
+        comp = set(c.createDynamicsCompressor(), { threshold: -20, knee: 10, ratio: 3.5, attack: 0.005, release: 0.3 });
+        const lim = set(c.createDynamicsCompressor(), { threshold: -3, knee: 0, ratio: 20, attack: 0.001, release: 0.08 });
+        out = gain(0); comp.connect(out).connect(lim).connect(c.destination);
+        duck = gain(1); bed = gain(1); bed.connect(duck).connect(comp);
+        fx = gain(1); fx.connect(comp);
+        const n = Math.floor(c.sampleRate * 3.2), ir = c.createBuffer(2, n, c.sampleRate);
+        for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); let lp = 0; for (let i = 0; i < n; i++) { lp += ((Math.random() * 2 - 1) - lp) * (0.6 - 0.45 * i / n); d[i] = lp * Math.pow(1 - i / n, 3.2) * Math.min(1, i / (c.sampleRate * 0.012)); } }
+        verb = c.createConvolver(); verb.buffer = ir; verb.connect(gain(0.45)).connect(comp);
+        nb = c.createBuffer(1, c.sampleRate * 2, c.sampleRate); const d = nb.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+        // a short tone/noise bed that the glitch stutter slices into grains
+        gb = c.createBuffer(1, c.sampleRate * 1.2, c.sampleRate); const e = gb.getChannelData(0);
+        for (let i = 0; i < e.length; i++) { const s = i / c.sampleRate; e[i] = 0.35 * Math.sin(6.283 * 220 * s) * Math.sin(6.283 * 3 * s) + 0.25 * Math.sin(6.283 * 331 * s + Math.sin(6.283 * 7 * s) * 3) + 0.2 * Math.sin(6.283 * 587 * s) + 0.25 * (Math.random() * 2 - 1) * Math.abs(Math.sin(6.283 * 11 * s)); e[i] = Math.round(e[i] * 28) / 28; }
+      }
+      c.resume?.();
+      out.gain.cancelScheduledValues(c.currentTime); out.gain.setTargetAtTime(muted ? 0 : level, c.currentTime, 0.12);
+      return true;
+    };
+    const stop = (fade = 0.4) => {
+      if (!c) return; const t = c.currentTime;
+      out.gain.cancelScheduledValues(t); out.gain.setTargetAtTime(0, t, fade / 4);
+      const nodes = [...live]; setTimeout(() => nodes.forEach((n) => { try { n.stop(); } catch { /* done */ } }), fade * 1000 + 80);
+    };
+    const mute = (m) => { muted = m; localStorage.setItem(MUTE, m ? '1' : '0'); if (c) out.gain.setTargetAtTime(m ? 0 : level, c.currentTime, 0.08); };
+    const ducker = (at, amt, rel) => { const t = T(at); duck.gain.cancelScheduledValues(t); duck.gain.setTargetAtTime(amt, t, 0.012); duck.gain.setTargetAtTime(1, t + 0.1, rel); };
+    const q = (fn) => (...a) => { if (c) try { fn(...a); } catch { /* never let sound break the film */ } };
+    return {
+      init, stop, mute, get muted() { return muted; },
+      // a sub drone with slowly opening saw pad, under acts I and II
+      drone: q((at, dur) => {
+        const t = T(at), end = t + dur, g = gain(0), lp = biq('lowpass', 90, 2.5);
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.2, t + 2.5); g.gain.setValueAtTime(0.2, end - 1.6); g.gain.exponentialRampToValueAtTime(0.0001, end);
+        lp.frequency.setValueAtTime(90, t); lp.frequency.exponentialRampToValueAtTime(520, end - 1);
+        osc('sine', 41.2, t, end).connect(gain(0.9)).connect(g);
+        for (const f of [82.4, 82.4 * 1.004, 123.5]) osc('sawtooth', f, t, end).connect(gain(0.22)).connect(lp);
+        const lfo = osc('sine', 0.13, t, end), lg = gain(60); lfo.connect(lg).connect(lp.frequency);
+        lp.connect(g); g.connect(bed);
+      }),
+      // a band-passed noise riser with a rising sine, sucked into the next hit
+      riser: q((at, dur, peak = 0.12) => {
+        const t = T(at), end = t + dur, bp = biq('bandpass', 250, 5), g = gain(0);
+        bp.frequency.setValueAtTime(250, t); bp.frequency.exponentialRampToValueAtTime(5200, end);
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, end - 0.05); g.gain.linearRampToValueAtTime(0.0001, end);
+        nz(t, end).connect(bp).connect(g); route(g, { wet: 0.3, bus: bed });
+        const o = osc('sine', 160, t, end), og = gain(0); o.frequency.exponentialRampToValueAtTime(760, end);
+        og.gain.setValueAtTime(0.0001, t); og.gain.exponentialRampToValueAtTime(peak * 0.35, end - 0.05); og.gain.linearRampToValueAtTime(0.0001, end);
+        o.connect(og); route(og, { wet: 0.4, bus: bed });
+      }),
+      // keyboard: a noise transient and a tiny tick, randomized
+      click: q((at) => {
+        const t = T(at), hp = biq('bandpass', 2400 + Math.random() * 2600, 1.1), g = gain(0);
+        env(g.gain, t, 0.0015, 0.05 + Math.random() * 0.05, 0.02 + Math.random() * 0.015); nz(t, t + 0.05).connect(hp).connect(g);
+        const b = gain(0); env(b.gain, t, 0.002, 0.05, 0.025); osc('sine', 150 + Math.random() * 60, t, t + 0.05).connect(b);
+        route(g, { pan: (Math.random() - 0.5) * 0.5, wet: 0.04 }); route(b, { pan: 0 });
+      }),
+      // data chirp: a short FM sweep, band-limited
+      chirp: q((at) => {
+        const t = T(at), o = osc('sine', 1300 + Math.random() * 500, t, t + 0.12), g = gain(0);
+        o.frequency.exponentialRampToValueAtTime(2800 + Math.random() * 600, t + 0.045); o.frequency.exponentialRampToValueAtTime(1900, t + 0.09);
+        env(g.gain, t, 0.004, 0.03, 0.08); o.connect(biq('bandpass', 2200, 0.8)).connect(g); route(g, { pan: (Math.random() - 0.5) * 1.2, wet: 0.25 });
+      }),
+      // radar ping with a filtered feedback echo
+      ping: q((at, pan = 0) => {
+        const t = T(at), g = gain(0); env(g.gain, t, 0.003, 0.08, 1.3);
+        osc('sine', 1180, t, t + 1.5).connect(g); const h = gain(0.25); osc('sine', 2365, t, t + 1.5).connect(h).connect(g);
+        const d = c.createDelay(1); d.delayTime.value = 0.31; const fb = gain(0.36), lp = biq('lowpass', 1700);
+        const p = route(g, { pan, wet: 0.3 }); p.connect(d); d.connect(lp).connect(fb).connect(d); lp.connect(gain(0.6)).connect(fx);
+      }),
+      // small kinetic-type impact
+      hit: q((at, k = 1) => {
+        const t = T(at), o = osc('sine', 78, t, t + 0.6), g = gain(0); o.frequency.exponentialRampToValueAtTime(36, t + 0.4); env(g.gain, t, 0.004, 0.32 * k, 0.45); o.connect(g); route(g, {});
+        const n = gain(0), lp = biq('lowpass', 1800); lp.frequency.setValueAtTime(2600, t); lp.frequency.exponentialRampToValueAtTime(300, t + 0.3); env(n.gain, t, 0.002, 0.2 * k, 0.28); nz(t, t + 0.4).connect(lp).connect(n); route(n, { wet: 0.35 });
+        ducker(at, 0.45, 0.25);
+      }),
+      // the braam: detuned saw brass through a slammed-open filter, a sub drop, a noise burst, long tail
+      braam: q((at) => {
+        const t = T(at), end = t + 4, lp = biq('lowpass', 160, 3), g = gain(0), sh = c.createWaveShaper();
+        const cv = new Float32Array(1024); for (let i = 0; i < 1024; i++) { const x = i / 512 - 1; cv[i] = Math.tanh(x * 2.2); } sh.curve = cv;
+        lp.frequency.setValueAtTime(160, t); lp.frequency.exponentialRampToValueAtTime(1900, t + 0.14); lp.frequency.exponentialRampToValueAtTime(240, t + 3);
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.2, t + 0.05); g.gain.exponentialRampToValueAtTime(0.0001, end);
+        for (const f of [55, 55.35, 54.7, 82.4, 110.1]) osc('sawtooth', f, t, end).connect(gain(0.2)).connect(lp);
+        lp.connect(sh).connect(g); route(g, { wet: 0.55 });
+        const s = osc('sine', 96, t, t + 2.4), sg = gain(0); s.frequency.exponentialRampToValueAtTime(27, t + 1.8); env(sg.gain, t, 0.006, 0.55, 2); s.connect(sg); route(sg, {});
+        const nl = biq('lowpass', 2400), ng = gain(0); nl.frequency.setValueAtTime(2400, t); nl.frequency.exponentialRampToValueAtTime(220, t + 1.4); env(ng.gain, t, 0.003, 0.3, 1.3); nz(t, t + 1.6).connect(nl).connect(ng); route(ng, { wet: 0.8 });
+        const tr = gain(0); env(tr.gain, t, 0.001, 0.12, 0.03); nz(t, t + 0.06).connect(biq('highpass', 3200)).connect(tr); route(tr, { wet: 0.4 });
+        ducker(at, 0.12, 0.9);
+      }),
+      // whoosh: band-passed noise with a Doppler-like sweep up then down, panned across
+      whoosh: q((at, dur = 0.5, from = -0.8, to = 0.8, peak = 0.22) => {
+        const t = T(at), end = t + dur, bp = biq('bandpass', 300, 1.3), g = gain(0);
+        bp.frequency.setValueAtTime(320, t); bp.frequency.exponentialRampToValueAtTime(2800, t + dur * 0.55); bp.frequency.exponentialRampToValueAtTime(420, end);
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + dur * 0.55); g.gain.exponentialRampToValueAtTime(0.0001, end);
+        nz(t, end).connect(bp).connect(g); const p = route(g, { wet: 0.25 }); if (p.pan) { p.pan.setValueAtTime(from, t); p.pan.linearRampToValueAtTime(to, end); }
+      }),
+      // glitch: granular stutter over the generated bed
+      stutter: q((at, n = 10, peak = 0.11) => {
+        let off = Math.random() * 1.1;
+        for (let i = 0; i < n; i++) {
+          const t = T(at) + i * 0.048, s = c.createBufferSource(), g = gain(0); s.buffer = gb;
+          if (i % 3 === 0) off = Math.random() * 1.1; s.playbackRate.value = [1, 1, 2, 0.5, 1.5][(Math.random() * 5) | 0];
+          g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(peak, t + 0.004); g.gain.setValueAtTime(peak, t + 0.036); g.gain.linearRampToValueAtTime(0.0001, t + 0.044);
+          s.connect(biq('bandpass', 1300, 0.6)).connect(g); route(g, { pan: i % 2 ? 0.35 : -0.35, wet: 0.1 }); s.start(t, off); s.stop(t + 0.05); keep(s);
+        }
+      }),
+      // CRT: power on thunk with a faint flyback whine; power off as a falling tone
+      crtOn: q((at) => {
+        const t = T(at), g = gain(0); env(g.gain, t, 0.004, 0.35, 0.3); const o = osc('sine', 62, t, t + 0.4); o.frequency.exponentialRampToValueAtTime(38, t + 0.3); o.connect(g); route(g, {});
+        const n = gain(0); env(n.gain, t, 0.002, 0.12, 0.18); nz(t, t + 0.25).connect(biq('lowpass', 900)).connect(n); route(n, { wet: 0.2 });
+        const w = gain(0); env(w.gain, t + 0.05, 0.2, 0.004, 1.4); osc('sine', 7800, t, t + 1.8).connect(w); route(w, {});
+      }),
+      crtOff: q((at) => {
+        const t = T(at), o = osc('sine', 900, t, t + 0.45), g = gain(0); o.frequency.exponentialRampToValueAtTime(55, t + 0.35); env(g.gain, t, 0.004, 0.06, 0.38); o.connect(g); route(g, { wet: 0.3 });
+        const p = gain(0); env(p.gain, t + 0.33, 0.001, 0.1, 0.05); nz(t + 0.33, t + 0.42).connect(biq('lowpass', 1200)).connect(p); route(p, {});
+      }),
+      // app boot: a soft FM bell arpeggio
+      chime: q((at, k = 1) => {
+        [659.25, 987.77, 1318.5].forEach((f, i) => {
+          const t = T(at) + i * 0.07, o = osc('sine', f, t, t + 2.2), m = osc('sine', f * 2, t, t + 2.2), mg = gain(0), g = gain(0);
+          mg.gain.setValueAtTime(f * 1.1, t); mg.gain.exponentialRampToValueAtTime(1, t + 1.2); m.connect(mg).connect(o.frequency);
+          env(g.gain, t, 0.006, 0.06 * k, 1.9); o.connect(g); route(g, { pan: (i - 1) * 0.3, wet: 0.45 });
+        });
+      }),
+      // tool foley
+      brush: q((at) => {
+        const t = T(at), bp = biq('bandpass', 900, 1.4), g = gain(0); bp.frequency.setValueAtTime(800, t); bp.frequency.exponentialRampToValueAtTime(2600, t + 0.7);
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.09, t + 0.12); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.8);
+        nz(t, t + 0.85).connect(bp).connect(g); const p = route(g, { wet: 0.15 }); if (p.pan) { p.pan.setValueAtTime(-0.4, t); p.pan.linearRampToValueAtTime(0.35, t + 0.8); }
+      }),
+      swirl: q((at, dur = 1) => {
+        const t = T(at), end = t + dur, bp = biq('bandpass', 1100, 3), g = gain(0);
+        const l = osc('sine', 7, t, end), lg = gain(650); l.connect(lg).connect(bp.frequency);
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.08, t + 0.2); g.gain.setValueAtTime(0.08, end - 0.3); g.gain.exponentialRampToValueAtTime(0.0001, end);
+        nz(t, end).connect(bp).connect(g); const p = route(g, { wet: 0.25 });
+        if (p.pan) { const pl = osc('sine', 1.4, t, end), pg = gain(0.6); pl.connect(pg).connect(p.pan); }
+      }),
+      shimmer: q((at) => {
+        for (let i = 0; i < 14; i++) { const t = T(at) + i * 0.05 + Math.random() * 0.03, g = gain(0); env(g.gain, t, 0.004, 0.014, 0.5); osc('sine', 2200 + Math.random() * 3300, t, t + 0.6).connect(g); route(g, { pan: Math.random() * 1.6 - 0.8, wet: 0.5 }); }
+        const t = T(at), hp = biq('highpass', 4000), g = gain(0); hp.frequency.setValueAtTime(3500, t); hp.frequency.exponentialRampToValueAtTime(9000, t + 0.9);
+        env(g.gain, t, 0.15, 0.025, 0.8); nz(t, t + 1).connect(hp).connect(g); route(g, { wet: 0.4 });
+      }),
+      // landing: a warm D major 9 pad
+      resolve: q((at, k = 1) => {
+        const t = T(at);
+        for (const f of [146.83, 220, 369.99, 554.37, 659.25]) for (const det of [-0.0025, 0.0025]) {
+          const g = gain(0), lp = biq('lowpass', 1600); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.03 * k, t + 0.6); g.gain.exponentialRampToValueAtTime(0.0001, t + 4.2);
+          osc('triangle', f * (1 + det), t, t + 4.3).connect(lp).connect(g); route(g, { wet: 0.6, pan: det * 120 });
+        }
+        const s = gain(0); env(s.gain, t, 0.5, 0.07 * k, 3); osc('sine', 73.42, t, t + 3.8).connect(s); route(s, {});
+      }),
+    };
+  })();
+
+  /* ---------------- the WebGL post pass ---------------- */
+  const makePost = () => {
+    const cv = mk('canvas'); let x = null;
+    try { x = cv.getContext('webgl', { alpha: false, antialias: false, depth: false, preserveDrawingBuffer: false }); } catch { x = null; }
+    if (!x) return null;
+    const VS = 'attribute vec2 p;varying vec2 v;void main(){v=vec2(p.x*.5+.5,.5-p.y*.5);gl_Position=vec4(p,0.,1.);}';
+    const FS = `precision mediump float;varying vec2 v;uniform sampler2D T;uniform vec2 R;uniform float tm,pw,ab,br,mo,fl,wp,zb;
+float h(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
+vec3 tx(vec2 u,vec2 c){return vec3(texture2D(T,u+c*ab).r,texture2D(T,u).g,texture2D(T,u-c*ab).b);}
+void main(){
+  vec2 c=v-.5,u=.5+c*(1.+br*dot(c,c));
+  float sx=clamp(pw*3.,.004,1.),sy=clamp((pw-.3)*1.43,.004,1.);
+  u=.5+(u-.5)/vec2(sx,sy);
+  if(mo>0.){vec2 b=floor(u*vec2(22.,13.));float n=h(b+floor(tm*13.));if(n<mo*.65){u.x+=(h(b+3.1)-.5)*.3*mo;u.y+=(h(b+7.7)-.5)*.05*mo;}}
+  if(u.x<0.||u.x>1.||u.y<0.||u.y>1.){gl_FragColor=vec4(0.,0.,0.,1.);return;}
+  vec2 d=vec2(wp,0.)+c*zb;vec3 col=vec3(0.);
+  if(abs(wp)+zb>.0005){for(int i=0;i<9;i++){col+=tx(u+d*(float(i)-4.)/8.,c);}col/=9.;}else col=tx(u,c);
+  vec2 px=3.5/R;vec3 bl=texture2D(T,u+vec2(px.x,0.)).rgb+texture2D(T,u-vec2(px.x,0.)).rgb+texture2D(T,u+vec2(0.,px.y)).rgb+texture2D(T,u-vec2(0.,px.y)).rgb;
+  col+=max(bl*.25-.3,0.)*.8;
+  col+=vec3(.8,.95,1.)*(1.-smoothstep(.004,.25,sy))*.9;
+  col*=.9+.1*sin(v.y*R.y*1.7);
+  col*=1.-dot(c,c)*1.15;
+  col=mix(col,vec3(1.),fl);
+  col+=(h(v*R+tm)-.5)*.03;
+  gl_FragColor=vec4(col,1.);}`;
+    const sh = (type, src) => { const s = x.createShader(type); x.shaderSource(s, src); x.compileShader(s); return x.getShaderParameter(s, x.COMPILE_STATUS) ? s : null; };
+    const vs = sh(x.VERTEX_SHADER, VS), fs = sh(x.FRAGMENT_SHADER, FS); if (!vs || !fs) return null;
+    const pr = x.createProgram(); x.attachShader(pr, vs); x.attachShader(pr, fs); x.linkProgram(pr); if (!x.getProgramParameter(pr, x.LINK_STATUS)) return null;
+    x.useProgram(pr);
+    const b = x.createBuffer(); x.bindBuffer(x.ARRAY_BUFFER, b); x.bufferData(x.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]), x.STATIC_DRAW);
+    const loc = x.getAttribLocation(pr, 'p'); x.enableVertexAttribArray(loc); x.vertexAttribPointer(loc, 2, x.FLOAT, false, 0, 0);
+    const tex = x.createTexture(); x.bindTexture(x.TEXTURE_2D, tex);
+    for (const [k, v] of [[x.TEXTURE_MIN_FILTER, x.LINEAR], [x.TEXTURE_MAG_FILTER, x.LINEAR], [x.TEXTURE_WRAP_S, x.CLAMP_TO_EDGE], [x.TEXTURE_WRAP_T, x.CLAMP_TO_EDGE]]) x.texParameteri(x.TEXTURE_2D, k, v);
+    const U = {}; for (const n of ['R', 'tm', 'pw', 'ab', 'br', 'mo', 'fl', 'wp', 'zb']) U[n] = x.getUniformLocation(pr, n);
+    return {
+      cv,
+      size: (w, h) => { cv.width = w; cv.height = h; x.viewport(0, 0, w, h); x.uniform2f(U.R, w, h); },
+      draw: (src, u) => {
+        x.texImage2D(x.TEXTURE_2D, 0, x.RGB, x.RGB, x.UNSIGNED_BYTE, src);
+        for (const k in u) x.uniform1f(U[k], u[k]);
+        x.drawArrays(x.TRIANGLES, 0, 6);
+      },
+      lost: () => x.isContextLost(),
+    };
+  };
+
+  /* ---------------- glyph sprites, pre-blurred per depth layer ---------------- */
+  const LAY = [{ sz: 11, blur: 1.1, a: 0.32, sp: 0.55, dep: 0.35, gap: 14, len: 10 }, { sz: 16, blur: 0, a: 0.9, sp: 1, dep: 0.7, gap: 21, len: 14 }, { sz: 30, blur: 4.5, a: 0.4, sp: 1.9, dep: 1.4, gap: 52, len: 7 }];
+  const atlas = (sz, blur, color) => {
+    const n = 40, cell = Math.ceil(sz * 1.4 + blur * 4), c = mk('canvas'); c.width = cell * n; c.height = cell; const x = c.getContext('2d');
+    if (blur) x.filter = `blur(${blur}px)`;
+    x.fillStyle = color; x.font = `${sz}px ui-monospace, Consolas, monospace`; x.textAlign = 'center'; x.textBaseline = 'middle';
+    for (let i = 0; i < n; i++) x.fillText(GLY[(i * 7) % GLY.length], i * cell + cell / 2, cell / 2);
+    return { c, cell, n };
+  };
+  let sprites = null;
+  const getSprites = () => sprites || (sprites = LAY.map((l) => ({ g: atlas(l.sz, l.blur, '#8dffb0'), w: atlas(l.sz, l.blur, '#ffffff'), a: atlas(l.sz, l.blur, '#ffb070') })));
+  const rayImg = (() => { let r = null; return () => { if (r) return r; r = mk('canvas'); r.width = r.height = 512; const x = r.getContext('2d'); x.filter = 'blur(10px)'; x.translate(256, 0);
+    for (let i = 0; i < 9; i++) { const a = (i - 4) * 0.16 + (Math.random() - 0.5) * 0.08, w = 0.03 + Math.random() * 0.05, gr = x.createLinearGradient(0, 0, 0, 512); gr.addColorStop(0, `rgb(255 214 170/${0.5 + Math.random() * 0.4})`); gr.addColorStop(1, 'rgb(255 214 170/0)'); x.fillStyle = gr; x.beginPath(); x.moveTo(0, 0); x.lineTo(Math.sin(a - w) * 700, Math.cos(a - w) * 700); x.lineTo(Math.sin(a + w) * 700, Math.cos(a + w) * 700); x.fill(); }
+    return r; }; })();
 
   function start() {
     if (run) { run.end(); return; }
-    const root = document.documentElement, dpr = Math.min(2, devicePixelRatio || 1), realApp = document.getElementById('app');
+    const root = document.documentElement, realApp = document.getElementById('app');
     const box = mk('div', 'hk'); box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Easter egg. Press Escape to skip.');
-    const cv = mk('canvas'), term = mk('div', 'hk-term', '<div class="hk-bar"><i></i><i></i><i></i><span>west@edit: ~</span></div><pre></pre>');
-    const facts = mk('div', 'hk-facts', `<pre>${FACTS.concat(FACTS).join('\n')}</pre>`), skip = mk('span', 'hk-skip', 'Esc to skip');
-    box.append(cv, facts, term, skip); document.body.append(box);
-    const pre = term.querySelector('pre'), g = cv.getContext('2d');
-    let W = 0, H = 0;
-    const size = () => { W = innerWidth; H = innerHeight; cv.width = W * dpr; cv.height = H * dpr; g.setTransform(dpr, 0, 0, dpr, 0, 0); };
+    const skip = mk('span', 'hk-skip', 'Esc or click to skip'), ringEl = mk('div', 'hk-ring');
+    const muteBtn = mk('button', 'hk-mute'); muteBtn.type = 'button';
+    const label = () => { muteBtn.setAttribute('aria-pressed', S.muted); muteBtn.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4z"/>${S.muted ? '<path d="m22 9-6 6M16 9l6 6"/>' : '<path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/>'}</svg>${S.muted ? 'Sound off' : 'Sound on'}`; };
+    label();
+    muteBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+    muteBtn.addEventListener('click', (e) => { e.stopPropagation(); S.mute(!S.muted); label(); });
+    const sc = mk('canvas'), g = sc.getContext('2d'), post = calm ? null : makePost(), view = post ? post.cv : sc;
+    view.classList.add('hk-view');
+    box.append(view); const extras = [ringEl, muteBtn, skip]; document.body.append(box, ...extras);
+    let W = 0, H = 0, q = Math.min(1.5, devicePixelRatio || 1), detail = 1;
+    const size = () => { W = innerWidth; H = innerHeight; sc.width = Math.round(W * q); sc.height = Math.round(H * q); post?.size(sc.width, sc.height); };
     size(); addEventListener('resize', size);
 
+    // the page's own text turns to code for the opening glitch, and is put back at the title hit
     const saved = new Map();
     const walker = document.createTreeWalker(document.querySelector('main') || document.body, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.nodeValue.trim() && n.parentElement && !n.parentElement.closest('script,style,.hk') ? 1 : 2) });
     for (let n; (n = walker.nextNode());) { const r = n.parentElement.getBoundingClientRect(); if (r.bottom > -50 && r.top < innerHeight + 50) saved.set(n, n.nodeValue); }
     const scramble = (k) => saved.forEach((v, n) => { n.nodeValue = [...v].map((ch) => (ch === ' ' || Math.random() > k ? ch : CODE[(Math.random() * CODE.length) | 0])).join(''); });
     const restoreText = () => saved.forEach((v, n) => { n.nodeValue = v; });
 
+    // the page must not scroll under the film; blocking input keeps the scrollbar, so nothing shifts
+    const block = (e) => { if (e.type !== 'keydown' || [' ', 'PageDown', 'PageUp', 'ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) e.preventDefault(); };
+    const blockers = [['wheel', block, { passive: false }], ['touchmove', block, { passive: false }], ['keydown', block, true]];
+    blockers.forEach(([n, f, o]) => addEventListener(n, f, o));
+
     let raf = 0, done = false, clone = null;
     const toEditor = () => { if (realApp) scrollTo({ top: realApp.getBoundingClientRect().top + scrollY - Math.max(72, (innerHeight - realApp.offsetHeight) / 2), behavior: 'instant' }); };
     const end = (skipped) => {
       if (done) return; done = true; cancelAnimationFrame(raf);
-      restoreText(); root.classList.remove('hk-glitch', 'hk-on');
-      if (skipped !== false) toEditor();
-      box.classList.add('out'); clone?.classList.add('out');
+      restoreText(); root.classList.remove('hk-glitch');
+      blockers.forEach(([n, f, o]) => removeEventListener(n, f, o));
+      if (skipped !== false) { toEditor(); S.stop(0.35); }
+      box.classList.add('out'); clone?.classList.add('out'); extras.forEach((e) => e.remove());
       removeEventListener('resize', size); removeEventListener('keydown', onKey, true);
-      setTimeout(() => { box.remove(); clone?.remove(); }, 400); run = null;
+      setTimeout(() => { box.remove(); clone?.remove(); }, 450); run = null;
       toast('Relax. It was only a photo editor showing off. Nothing left your computer.');
     };
     const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); end(); } };
     addEventListener('keydown', onKey, true); box.addEventListener('pointerdown', () => end());
     run = { end };
 
-    if (calm) { // calm, still version: the boot text and the title, then straight to the editor
-      box.classList.add('calm'); pre.textContent = LINES.join('\n') + '\n> access granted\n\nWEST EDIT';
-      g.fillStyle = '#000'; g.fillRect(0, 0, W, H); setTimeout(() => end(), 4000); return;
+    if (calm) { // reduced motion: a still title card, one quiet chime, then the editor
+      S.init(0.25); S.chime(0.1, 0.6);
+      box.classList.add('calm'); view.classList.add('on'); g.setTransform(q, 0, 0, q, 0, 0); g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
+      g.textAlign = 'center'; g.fillStyle = '#fff'; g.font = `${Math.min(W * 0.12, 110)}px Rye, Georgia, serif`; g.fillText('WEST EDIT', W / 2, H / 2 - 20);
+      g.font = '600 13px Inter, sans-serif'; g.fillStyle = '#a3a3a3'; g.fillText('0 MB OF ELECTRON  ·  167 KB RUST ENGINE  ·  YOUR PHOTOS NEVER LEAVE', W / 2, H / 2 + 40);
+      setTimeout(() => end(), 4000); return;
     }
 
-    root.classList.add('hk-on', 'hk-glitch');
-    const FS = 16, cols = Math.ceil(W / FS) + 1, drops = Array.from({ length: cols }, () => ({ y: Math.random() * H * 1.2 - H * 0.6, v: 6 + Math.random() * 9 }));
-    // a dotted "world" for the network trace: noise-shaped continents in an ellipse
+    /* ---- sound timeline (seconds from now) ---- */
+    S.init(0.75);
+    S.stutter(0, 14, 0.09); S.crtOn(A.on / 1000); S.drone(A.on / 1000, (A.boom - A.on) / 1000 + 1.2);
+    S.riser(3.2, (A.w1 - 3200) / 1000, 0.09);
+    [A.w1, A.w2, A.w3, A.w4].forEach((w, i) => S.whoosh(w / 1000 - 0.05, WHIP / 1000 + 0.15, i % 2 ? 0.8 : -0.8, i % 2 ? -0.8 : 0.8, 0.2));
+    [A.w1, A.w2, A.w3].forEach((w) => S.hit(w / 1000 + 0.62, 0.9));
+    S.riser(A.w4 / 1000, (A.boom - A.w4) / 1000, 0.13); S.stutter(A.mosh / 1000, 6, 0.12);
+    S.braam(A.boom / 1000); S.crtOff(A.off / 1000); S.crtOn(A.on2 / 1000 + 0.02);
+    S.riser(A.on2 / 1000 + 0.6, (A.portal - A.on2 - 600) / 1000, 0.07);
+    S.whoosh(A.portal / 1000 - 0.1, 1.3, -0.2, 0.2, 0.3);
+    S.chime(A.app / 1000 + 0.2); S.brush(A.app / 1000 + 1.7); S.swirl(A.app / 1000 + 2.6, 1.1); S.shimmer(A.app / 1000 + 3.7);
+    S.whoosh(A.back / 1000, 1.4, 0.3, -0.3, 0.12); S.resolve(A.back / 1000 + 0.9);
+
+    /* ---- scene state ---- */
+    const sp = getSprites(), rays = rayImg();
+    const drops = LAY.map((l) => Array.from({ length: Math.ceil(W / l.gap) + 6 }, (_, i) => ({ x: (i - 3) * l.gap, y: Math.random() * H * 1.4 - H * 0.2, v: (180 + Math.random() * 260) * l.sp, s: (Math.random() * 40) | 0 })));
+    const motes = Array.from({ length: 70 }, () => ({ x: Math.random(), y: Math.random(), z: Math.random(), v: 0.004 + Math.random() * 0.01 }));
     const map = []; for (let i = 0; i < 900; i++) { const a = Math.random() * 6.283, r = Math.sqrt(Math.random()); const x = Math.cos(a) * r, y = Math.sin(a) * r * 0.55; if (Math.sin(x * 7 + 1.3) + Math.cos(y * 11 - x * 3) + Math.sin((x + y) * 5) > 0.4) map.push([x, y]); }
     const hops = [[-0.62, -0.1], [-0.3, -0.22], [0.05, -0.05], [0.32, -0.25], [0.55, 0.05], [0.2, 0.22]];
-    const targets = () => {
-      const o = mk('canvas'), ow = Math.min(W * 0.9, 1100), oh = Math.round(ow * 0.22); o.width = ow; o.height = oh; const og = o.getContext('2d');
+    let hm = null; photoP.then((im) => { const c = mk('canvas'); c.width = 96; c.height = 64; const x = c.getContext('2d', { willReadFrequently: true }); x.filter = 'blur(1.2px)'; x.drawImage(im, 0, 0, 96, 64); const d = x.getImageData(0, 0, 96, 64).data; const L = new Float32Array(96 * 64); for (let i = 0; i < L.length; i++) L[i] = (d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11) / 255;
+      // the land half of the photo, darkness as height (the mountains are dark against the sky), normalized
+      const out = new Float32Array(96 * 64); let lo = 1, hi = 0;
+      for (let z = 0; z < 64; z++) for (let x = 0; x < 96; x++) { const v = 1 - L[(20 + Math.floor(z * 44 / 64)) * 96 + x]; out[z * 96 + x] = v; lo = Math.min(lo, v); hi = Math.max(hi, v); }
+      for (let i = 0; i < out.length; i++) out[i] = (out[i] - lo) / Math.max(0.05, hi - lo); hm = out; });
+    const titlePts = () => {
+      const o = mk('canvas'), ow = Math.min(W * 0.78, 1000), oh = Math.round(ow * 0.22); o.width = ow; o.height = oh; const og = o.getContext('2d');
       og.fillStyle = '#fff'; og.textAlign = 'center'; og.textBaseline = 'middle'; og.font = `${oh * 0.8}px Rye, Georgia, serif`; og.fillText('WEST EDIT', ow / 2, oh / 2);
-      const d = og.getImageData(0, 0, ow, oh).data, pts = [], step = Math.max(6, Math.round(ow / 150));
-      for (let y = 0; y < oh; y += step) for (let x = 0; x < ow; x += step) if (d[(y * ow + x) * 4 + 3] > 128) pts.push([x + (W - ow) / 2, y + (H - oh) / 2]);
+      const d = og.getImageData(0, 0, ow, oh).data, pts = [], st = Math.max(5, Math.round(ow / 170));
+      for (let y = 0; y < oh; y += st) for (let x = 0; x < ow; x += st) if (d[(y * ow + x) * 4 + 3] > 128) pts.push([x + (W - ow) / 2, y + (H - oh) / 2]);
       return pts;
     };
 
-    // the full-screen app: a copy of the page's own editor that boots and edits by itself
+    // terminal, drawn into its own small canvas whenever its text changes
+    const term = mk('canvas'), tg = term.getContext('2d'), TW = Math.min(560, W * 0.92), TH = 236; let termText = '';
+    term.width = TW * q; term.height = TH * q;
+    const drawTerm = (text, cursor) => {
+      tg.setTransform(q, 0, 0, q, 0, 0); tg.clearRect(0, 0, TW, TH);
+      tg.fillStyle = 'rgb(6 10 7/.92)'; tg.strokeStyle = 'rgb(120 255 160/.35)'; tg.lineWidth = 1; tg.beginPath(); if (tg.roundRect) tg.roundRect(0.5, 0.5, TW - 1, TH - 1, 10); else tg.rect(0.5, 0.5, TW - 1, TH - 1); tg.fill(); tg.stroke();
+      tg.fillStyle = '#2a3a2e'; [16, 32, 48].forEach((x) => { tg.beginPath(); tg.arc(x, 15, 5, 0, 7); tg.fill(); });
+      tg.font = '12px ui-monospace, Consolas, monospace'; tg.fillStyle = '#7c9'; tg.fillText('west@edit: ~', 64, 19);
+      tg.fillStyle = 'rgb(120 255 160/.2)'; tg.fillRect(0, 30, TW, 1);
+      tg.font = `${TW < 480 ? 11 : 13}px ui-monospace, Consolas, monospace`; tg.fillStyle = '#9dffb5'; tg.shadowColor = 'rgb(80 255 140/.6)'; tg.shadowBlur = 8;
+      const rows = []; for (const ln of text.split('\n')) { let s = ln; const max = Math.floor((TW - 32) / (TW < 480 ? 6.7 : 7.9)); while (s.length > max) { rows.push(s.slice(0, max)); s = s.slice(max); } rows.push(s); }
+      const vis = rows.slice(-8); vis.forEach((r, i) => tg.fillText(r, 16, 54 + i * 22));
+      if (cursor) { const l = vis[vis.length - 1] || ''; tg.fillRect(16 + tg.measureText(l).width + 2, 54 + (vis.length - 1) * 22 - 12, 8, 15); }
+      tg.shadowBlur = 0;
+    };
+
+    /* ---- drawing helpers ---- */
+    const rain = (t, dt, alpha, cam) => {
+      if (alpha <= 0) return;
+      for (let L = 0; L < LAY.length; L++) {
+        const l = LAY[L], s = sp[L], len = Math.max(3, Math.round(l.len * detail));
+        const px = cam.x * l.dep, py = cam.y * l.dep, k = 1 + (cam.z - 1) * l.dep;
+        g.save(); g.translate(W / 2 + px, H / 2 + py); g.scale(k, k); g.translate(-W / 2, -H / 2);
+        const cell = s.g.cell, step = l.sz * 1.15;
+        for (const d of drops[L]) {
+          d.y += d.v * dt; if (d.y - len * step > H + 40) { d.y = -Math.random() * 200; d.s = (Math.random() * 40) | 0; }
+          if (Math.random() < 0.05) d.s = (d.s + 1) % 40;
+          for (let j = 0; j < len; j++) {
+            const y = d.y - j * step; if (y < -cell || y > H + cell) continue;
+            const atl = j === 0 ? s.w : (d.s + j) % 11 === 0 ? s.a : s.g;
+            g.globalAlpha = alpha * l.a * (j === 0 ? 1 : (1 - j / len) * 0.85);
+            g.drawImage(atl.c, ((d.s + j * 3) % atl.n) * cell, 0, cell, cell, d.x - cell / 2, y - cell / 2, cell, cell);
+          }
+        }
+        g.restore();
+      }
+      g.globalAlpha = 1;
+    };
+    const lightRays = (t, a, x, y, scale, rot = 0) => {
+      if (a <= 0) return;
+      g.save(); g.globalCompositeOperation = 'lighter'; g.globalAlpha = a; g.translate(x, y); g.rotate(Math.sin(t / 2300) * 0.06 + rot); g.scale(scale, scale); g.drawImage(rays, -256, 0); g.restore();
+      // dust in the beams, with depth of field: near motes are big and soft
+      g.save(); g.globalCompositeOperation = 'lighter';
+      for (const m of motes) {
+        m.y += m.v * 0.016; if (m.y > 1) { m.y = 0; m.x = Math.random(); }
+        const r = 0.8 + m.z * m.z * 6, mx = x + (m.x - 0.5) * W * 0.9 * scale / 2.2, my = y + m.y * H;
+        g.globalAlpha = a * (m.z > 0.75 ? 0.25 : 0.7) * (1 - m.y); g.fillStyle = '#ffd9b0'; g.beginPath(); g.arc(mx, my, r, 0, 7); g.fill();
+      }
+      g.restore();
+    };
+    const radar = (t, a) => {
+      if (a <= 0) return;
+      const cx = W * 0.5, cy = H * 0.5, R = Math.min(W * 0.46, H * 0.8);
+      g.save(); g.globalAlpha = a;
+      g.fillStyle = 'rgb(0 0 0/.5)'; g.fillRect(0, 0, W, H);
+      g.fillStyle = 'rgb(120 255 170/.35)'; for (const [x, y] of map) g.fillRect(cx + x * R - 1, cy + y * R * 1.6 - 1, 2, 2);
+      const sweep = (t - A.trace) / 900;
+      if (g.createConicGradient) { const grd = g.createConicGradient(sweep, cx, cy); grd.addColorStop(0, 'rgb(120 255 170/.3)'); grd.addColorStop(0.08, 'rgb(120 255 170/0)'); grd.addColorStop(1, 'rgb(120 255 170/0)'); g.fillStyle = grd; g.beginPath(); g.arc(cx, cy, R * 0.75, 0, 7); g.fill(); }
+      g.strokeStyle = 'rgb(120 255 170/.25)'; g.lineWidth = 1; [0.25, 0.5, 0.75].forEach((k) => { g.beginPath(); g.arc(cx, cy, R * k, 0, 7); g.stroke(); });
+      const hp = seg(t, A.trace + 300, A.trace + 2000) * (hops.length - 1);
+      g.strokeStyle = '#ffb070'; g.lineWidth = 2; g.shadowColor = '#ffb070'; g.shadowBlur = 10; g.beginPath();
+      for (let i = 0; i <= Math.floor(hp); i++) { const [x, y] = hops[i]; i ? g.lineTo(cx + x * R, cy + y * R * 1.6) : g.moveTo(cx + x * R, cy + y * R * 1.6); }
+      if (hp < hops.length - 1) { const i = Math.floor(hp), f = hp - i, p = hops[i], n = hops[i + 1]; g.lineTo(cx + (p[0] + (n[0] - p[0]) * f) * R, cy + (p[1] + (n[1] - p[1]) * f) * R * 1.6); }
+      g.stroke(); g.shadowBlur = 0;
+      hops.forEach(([x, y], i) => {
+        if (i > hp) return; const age = (hp - i) * 340; g.fillStyle = '#fff'; g.beginPath(); g.arc(cx + x * R, cy + y * R * 1.6, 3.5, 0, 7); g.fill();
+        const pr = (t - A.trace - 300 - i * 340) / 900; if (pr > 0 && pr < 1) { g.strokeStyle = `rgb(255 200 150/${1 - pr})`; g.beginPath(); g.arc(cx + x * R, cy + y * R * 1.6, 4 + pr * 40, 0, 7); g.stroke(); }
+        void age;
+      });
+      // facts scroller, right
+      g.font = '12px ui-monospace, Consolas, monospace'; const fx = W - Math.min(300, W * 0.4) - W * 0.03, off = ((t - A.trace) / 1000 * 26) % (FACTS.length * 24);
+      for (let i = 0; i < FACTS.length * 2; i++) { const y = i * 24 - off; if (y < -20 || y > H + 20) continue; g.globalAlpha = a * 0.7 * Math.min(1, y / (H * 0.2), (H - y) / (H * 0.2)); g.fillStyle = '#9dffb5'; g.fillText(FACTS[i % FACTS.length], fx, y); }
+      g.restore();
+    };
+    const kine = (big, small, k) => {
+      const cx = W / 2, cy = H / 2, bs = Math.min(W * (big.length > 7 ? 0.1 : 0.17), H * 0.24);
+      const land = clamp((k - 520) / 260, 0, 1), punch = 1 + Math.sin(land * Math.PI) * 0.05;
+      g.save(); g.translate(cx, cy); g.scale(punch, punch); g.translate(-cx, -cy);
+      g.font = `${bs}px Rye, Georgia, serif`; g.textBaseline = 'alphabetic';
+      const ch = [...big], ws = ch.map((c) => g.measureText(c).width), track = (1 - ease(k / 1300)) * bs * 0.22 + bs * 0.03;
+      let x = cx - (ws.reduce((a, b) => a + b, 0) + track * (ch.length - 1)) / 2;
+      ch.forEach((c, i) => {
+        const lt = clamp((k - 80 - i * 50) / 420, 0, 1), e = backOut(lt), y = cy + bs * 0.28 + (1 - e) * bs * 0.7;
+        if (lt < 1) for (let s = 1; s <= 3; s++) { g.globalAlpha = lt * 0.22 / s; g.fillStyle = '#ffb070'; g.fillText(c, x, y + s * (1 - e) * bs * 0.22); }
+        g.globalAlpha = lt; g.fillStyle = '#fff'; g.shadowColor = 'rgb(255 190 140/.6)'; g.shadowBlur = 24 * land; g.fillText(c, x, y); g.shadowBlur = 0; x += ws[i] + track;
+      });
+      const sa = seg(k, 560, 860), lw = Math.min(W * 0.5, bs * 3.4) * ease(sa);
+      g.globalAlpha = sa; g.fillStyle = 'rgb(255 176 112/.8)'; g.fillRect(cx - lw / 2, cy + bs * 0.48, lw, 1.5);
+      g.font = `600 ${Math.max(12, bs * 0.13)}px Inter, sans-serif`; g.textAlign = 'center'; g.fillStyle = '#c8c8c8';
+      if ('letterSpacing' in g) g.letterSpacing = `${(0.35 - 0.15 * sa).toFixed(2)}em`;
+      g.fillText(small, cx, cy + bs * 0.48 + Math.max(26, bs * 0.32));
+      if ('letterSpacing' in g) g.letterSpacing = '0px';
+      g.restore();
+    };
+    const terrain = (t) => {
+      const k = t - A.on2, fov = Math.min(W, H) * 0.9, hor = H * 0.42 - ease2(seg(t, A.title2, A.portal)) * H * 0.06, camH = 1.05 + Math.sin(k / 1400) * 0.06, cz = k / 1000 * 2.6, DZ = 0.32;
+      // sky, sun and its rays, stars
+      const sky = g.createLinearGradient(0, 0, 0, hor); sky.addColorStop(0, '#000'); sky.addColorStop(1, '#1a0f08'); g.fillStyle = sky; g.fillRect(0, 0, W, hor + 2);
+      g.fillStyle = '#000'; g.fillRect(0, hor, W, H - hor);
+      const sun = g.createRadialGradient(W / 2, hor, 0, W / 2, hor, W * 0.45); sun.addColorStop(0, 'rgb(255 170 100/.75)'); sun.addColorStop(0.15, 'rgb(255 120 60/.25)'); sun.addColorStop(1, 'rgb(255 120 60/0)'); g.fillStyle = sun; g.fillRect(0, 0, W, H);
+      lightRays(t, 0.22, W / 2, hor - H * 0.05, 2.6, Math.PI);
+      if (!hm) return hor;
+      const NZ = Math.round(72 * Math.max(0.6, detail)), NX = 96, zi0 = Math.floor(cz / DZ);
+      for (let i = NZ; i >= 1; i--) {
+        const wz = zi0 + i, depth = wz * DZ - cz; if (depth < 0.3) continue;
+        const row = ((wz % 128) + 128) % 128, ry = row < 64 ? row : 127 - row, s = fov / depth, fog = 1 - depth / (NZ * DZ);
+        g.beginPath();
+        for (let xi = 0; xi < NX; xi++) {
+          const edge = Math.min(1, Math.abs(xi - NX / 2) / (NX * 0.18)), h = Math.pow(hm[ry * 96 + xi], 1.4) * (0.5 + 1.1 * edge), X = (xi - NX / 2) * 0.12, px = W / 2 + X * s, py = hor + (camH - h) * s * 0.5;
+          xi ? g.lineTo(px, py) : g.moveTo(px, py);
+        }
+        g.lineTo(W / 2 + (NX / 2) * 0.12 * s, H + 10); g.lineTo(W / 2 - (NX / 2) * 0.12 * s, H + 10); g.closePath();
+        g.fillStyle = '#000'; g.fill();
+        g.strokeStyle = `rgb(${Math.round(255 - 135 * fog)} ${Math.round(170 + 85 * fog)} ${Math.round(110 + 50 * fog)}/${(0.15 + fog * 0.85).toFixed(3)})`; g.lineWidth = 0.6 + fog * 1.2; g.stroke();
+      }
+      return hor;
+    };
+
+    let t0 = performance.now(), last = t0, typed = 0, chars = 0, lineAt = 0, parts = null, ema = 16, slow = 0, nextChirp = 0, hopSeen = -1, built = false, tApp = -1, appStart = -1;
+    const cam = { x: 0, y: 0, z: 1 };
     const app = { phase: -1 };
     const buildApp = () => {
-      if (!realApp) return;
+      if (!realApp || clone) return;
+      realApp.classList.add('on');
       clone = realApp.cloneNode(true); clone.removeAttribute('id'); clone.querySelectorAll('[id]').forEach((e) => e.removeAttribute('id'));
-      clone.classList.remove('reveal'); clone.classList.add('hk-app', 'boot'); clone.setAttribute('aria-hidden', 'true');
+      clone.classList.remove('reveal', 'on'); clone.classList.add('hk-app', 'boot'); clone.setAttribute('aria-hidden', 'true');
       clone.querySelectorAll('.ed-cursor,.ed-text,.split').forEach((e) => e.remove());
       clone.querySelector('.st-msg').textContent = 'Booting';
       const r = realApp.getBoundingClientRect();
-      Object.assign(clone.style, { width: `${r.width}px`, height: `${r.height}px` });
+      Object.assign(clone.style, { width: `${r.width}px`, height: `${r.height}px`, clipPath: 'circle(0px at 50% 50%)', transformOrigin: '0 0' });
       document.body.append(clone); clone.addEventListener('pointerdown', () => end());
       const c = clone.querySelector('canvas'), cg = c.getContext('2d'); cg.fillStyle = '#000'; cg.fillRect(0, 0, c.width, c.height);
       Object.assign(app, { c, cg, w: c.width, h: c.height });
-      photoP.then((im) => { const t = mk('canvas'); t.width = app.w; t.height = app.h; const tg = t.getContext('2d', { willReadFrequently: true }); tg.drawImage(im, 0, 0, app.w, app.h); app.photo = t; app.data = tg.getImageData(0, 0, app.w, app.h); });
+      photoP.then((im) => { const t = mk('canvas'); t.width = app.w; t.height = app.h; const tg2 = t.getContext('2d', { willReadFrequently: true }); tg2.drawImage(im, 0, 0, app.w, app.h); app.photo = t; });
       engine.then((e) => { app.eng = e; });
     };
-    const fill = () => { // camera: scale the app copy so it fills the screen, centred
-      const w = parseFloat(clone.style.width), h = parseFloat(clone.style.height), s = Math.min(W * 0.94 / w, H * 0.9 / h);
-      return { s, x: (W - w * s) / 2, y: (H - h * s) / 2 };
-    };
+    const fill = () => { const w = parseFloat(clone.style.width), h = parseFloat(clone.style.height), s = Math.min(W * 0.94 / w, H * 0.9 / h); return { s, x: (W - w * s) / 2, y: (H - h * s) / 2 }; };
     const tool = (name, msg) => { clone.querySelectorAll('[data-tool]').forEach((b) => b.setAttribute('aria-checked', b.dataset.tool === name)); clone.querySelector('.st-msg').textContent = msg; const h4 = clone.querySelector('.app-opts h4'); if (h4) h4.textContent = msg.split(' ')[0]; };
-    const appFrame = (k) => { // k: ms since the app appeared
+    const appFrame = (k) => {
       const { cg, w, h } = app; if (!app.photo) return;
       if (k < 1700) { const rows = Math.floor(clamp((k - 600) / 1100, 0, 1) * h); cg.fillStyle = '#000'; cg.fillRect(0, 0, w, h); if (rows) { cg.drawImage(app.photo, 0, 0, w, rows, 0, 0, w, rows); cg.fillStyle = 'rgb(160 255 190/.8)'; cg.fillRect(0, rows, w, 2); } if (k > 600 && app.phase < 0) { app.phase = 0; clone.querySelector('.st-msg').textContent = 'Opening high-country.jpg'; } return; }
       if (app.phase < 1) { app.phase = 1; cg.drawImage(app.photo, 0, 0); tool('brush', 'Brush'); }
-      if (k < 2600) { // brush stroke
+      if (k < 2600) {
         const p = clamp((k - 1700) / 800, 0, 1), pts = 40; cg.drawImage(app.photo, 0, 0); cg.strokeStyle = '#ff7a2f'; cg.lineWidth = 9; cg.lineCap = 'round'; cg.beginPath();
         for (let i = 0; i <= pts * p; i++) { const u = i / pts, x = 60 + u * 200, y = 250 - Math.sin(u * Math.PI) * 120; i ? cg.lineTo(x, y) : cg.moveTo(x, y); } cg.stroke();
         app.base = cg.getImageData(0, 0, w, h); return;
       }
-      if (k < 3700) { // liquify swirl, by the engine
+      if (k < 3700) {
         if (app.phase < 2) { app.phase = 2; tool('twirl', 'Twirl'); if (app.eng) app.liq = app.eng.liquify(app.base.data, w, h); }
         if (app.liq) { const a = k / 120, r = app.liq.dab(380 + Math.cos(a) * 6, 150 + Math.sin(a) * 6, 0, 0, 4, 150, 0.35, 0.25); if (r) cg.putImageData(new ImageData(r.data, r.w, r.h), r.x, r.y); }
         return;
       }
-      if (app.phase < 3) { // filter wipe: glow from the engine, revealed left to right
+      if (app.phase < 3) {
         app.phase = 3; tool('filters', 'Filters'); const d = cg.getImageData(0, 0, w, h); app.before = mk('canvas'); app.before.width = w; app.before.height = h; app.before.getContext('2d').putImageData(d, 0, 0);
-        if (app.eng) app.eng.adjust(d.data, w, h, { temperature: 40, vibrance: 30, contrast: 12, vignette: -30 }); if (app.eng) app.eng.fx(d.data, w, h, 8, 12, 1.1, 0);
+        if (app.eng) { app.eng.adjust(d.data, w, h, { temperature: 40, vibrance: 30, contrast: 12, vignette: -30 }); app.eng.fx(d.data, w, h, 8, 12, 1.1, 0); }
         app.after = mk('canvas'); app.after.width = w; app.after.height = h; app.after.getContext('2d').putImageData(d, 0, 0); app.liq?.dispose();
       }
       const x = Math.round(ease2((k - 3700) / 900) * w); cg.drawImage(app.before, 0, 0); if (x) cg.drawImage(app.after, 0, 0, x, h, 0, 0, x, h); if (x < w) { cg.fillStyle = '#fff'; cg.fillRect(x - 1, 0, 2, h); }
       if (x >= w && app.phase < 4) { app.phase = 4; clone.querySelector('.st-msg').textContent = 'Glow · warm grade · Rust'; }
     };
+    // a whip pan: the outgoing beat slides out with motion blur and the next one slides in
+    const whip = (t) => { for (const w of [A.w1, A.w2, A.w3, A.w4]) { const p = (t - w) / WHIP; if (p >= 0 && p < 1) return p; } return -1; };
 
-    let t0 = performance.now(), typed = 0, lineAt = 0, particles = null, tc = 0, tShock = -1, tZoom = -1, tApp = -1, tBack = -1, decrypt = -1;
-    const T = { trace: 2600 };
     const frame = (now) => {
       if (done) return; raf = requestAnimationFrame(frame);
-      const t = now - t0;
-      if (t < 900) scramble(Math.min(1, t / 700));
-      if (t > 1100) root.classList.remove('hk-glitch');
-      // background: fade trail, then digital rain
-      const rainA = clamp((t - 400) / 600, 0, 1) * (particles ? clamp(1 - (t - tc) / 500, 0, 1) : 1);
-      g.fillStyle = `rgb(0 0 0/${t < 1000 ? 0.18 : 0.13})`; g.fillRect(0, 0, W, H);
-      g.font = `${FS}px ui-monospace, Consolas, monospace`;
-      if (rainA > 0) for (let i = 0; i < cols; i++) {
-        const d = drops[i]; d.y += d.v; if (d.y > H + 40 && !particles) d.y = Math.random() * -200;
-        g.fillStyle = `rgb(220 255 230/${rainA})`; g.fillText(GLY[(Math.random() * GLY.length) | 0], i * FS, d.y);
-        g.fillStyle = `rgb(255 170 90/${rainA * 0.55})`; g.fillText(GLY[(Math.random() * GLY.length) | 0], i * FS, d.y - FS);
+      const t = now - t0, dt = Math.min(0.05, (now - last) / 1000); last = now;
+      // adaptive quality: if frames run long, render fewer pixels and fewer glyphs
+      ema = ema * 0.9 + (dt * 1000) * 0.1;
+      if (t > 1500 && ema > 20) { if (++slow > 24 && q > 0.55) { q = Math.max(0.55, q * 0.8); detail = Math.max(0.5, detail * 0.85); size(); term.width = TW * q; term.height = TH * q; termText = ''; slow = 0; } } else slow = 0;
+
+      if (t < A.on) { scramble(Math.min(1, t / 600)); root.classList.add('hk-glitch'); return; }
+      root.classList.remove('hk-glitch'); view.classList.add('on');
+      const u = { tm: t / 1000, pw: 1, ab: 0.0025, br: 0.12, mo: 0, fl: 0, wp: 0, zb: 0 };
+      u.pw = seg(t, A.on, A.on + 650);
+      g.setTransform(q, 0, 0, q, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.filter = 'none';
+      g.fillStyle = t < A.off ? 'rgb(0 0 0/.55)' : '#000'; g.fillRect(0, 0, W, H);
+
+      const wp = whip(t), beatShift = wp < 0 ? 0 : (wp < 0.5 ? -ease2(wp * 2) : 1 - ease2((wp - 0.5) * 2)) * W * 0.7;
+      if (wp >= 0) u.wp = Math.sin(wp * Math.PI) * 0.09;
+      cam.z = 1 + seg(t, A.on, A.w1) * 0.08; cam.x = Math.sin(t / 1700) * 14 + beatShift * 0.4; cam.y = Math.cos(t / 2300) * 8;
+
+      if (t < A.off) {
+        // the bed under acts I-III: rain through light
+        const rainA = t < A.conv ? 1 : clamp(1 - (t - A.conv) / 500, 0, 1), dim = t > A.w1 + WHIP / 2 && t < A.w4 + WHIP / 2 ? 0.35 : 1;
+        lightRays(t, 0.18 * rainA, W * 0.5 + cam.x * 0.3, -H * 0.12, 2.6);
+        rain(t, dt, rainA * dim, cam);
       }
-      // network trace with a radar sweep, behind the terminal
-      const trA = clamp((t - T.trace) / 600, 0, 1) * (particles ? clamp(1 - (t - tc) / 400, 0, 1) : 1);
-      if (trA > 0) {
-        const cx = W * 0.5, cy = H * 0.5, R = Math.min(W * 0.46, H * 0.8);
-        g.save(); g.globalAlpha = trA;
-        g.fillStyle = 'rgb(0 0 0/.55)'; g.fillRect(0, 0, W, H);
-        g.fillStyle = 'rgb(120 255 170/.35)'; for (const [x, y] of map) g.fillRect(cx + x * R - 1, cy + y * R * 1.6 - 1, 2, 2);
-        const sweep = (t - T.trace) / 900;
-        const grd = g.createConicGradient ? g.createConicGradient(sweep, cx, cy) : null;
-        if (grd) { grd.addColorStop(0, 'rgb(120 255 170/.28)'); grd.addColorStop(0.08, 'rgb(120 255 170/0)'); grd.addColorStop(1, 'rgb(120 255 170/0)'); g.fillStyle = grd; g.beginPath(); g.arc(cx, cy, R * 0.75, 0, 7); g.fill(); }
-        g.strokeStyle = 'rgb(120 255 170/.25)'; g.lineWidth = 1; [0.25, 0.5, 0.75].forEach((k) => { g.beginPath(); g.arc(cx, cy, R * k, 0, 7); g.stroke(); });
-        const hp = clamp((t - T.trace - 300) / 2600, 0, 1) * (hops.length - 1);
-        g.strokeStyle = '#ffb070'; g.lineWidth = 2; g.shadowColor = '#ffb070'; g.shadowBlur = 8; g.beginPath();
-        for (let i = 0; i <= Math.floor(hp); i++) { const [x, y] = hops[i]; i ? g.lineTo(cx + x * R, cy + y * R * 1.6) : g.moveTo(cx + x * R, cy + y * R * 1.6); }
-        if (hp < hops.length - 1) { const i = Math.floor(hp), f = hp - i, a = hops[i], b = hops[i + 1]; g.lineTo(cx + (a[0] + (b[0] - a[0]) * f) * R, cy + (a[1] + (b[1] - a[1]) * f) * R * 1.6); }
-        g.stroke(); g.shadowBlur = 0; g.fillStyle = '#fff';
-        hops.forEach(([x, y], i) => { if (i <= hp) { g.beginPath(); g.arc(cx + x * R, cy + y * R * 1.6, 3.5, 0, 7); g.fill(); } });
+      g.save(); g.translate(beatShift, 0);
+      if (t < A.w1 + WHIP / 2) {
+        // act I: terminal, then rack focus onto the radar trace
+        const focus = ease2(seg(t, A.trace, A.trace + 700));
+        radar(t, focus);
+        if (t > A.term) {
+          if (typed < LINES.length) {
+            if (!lineAt) lineAt = t;
+            const n = Math.floor((t - lineAt) / 16);
+            while (chars < Math.min(n, LINES[typed].length)) { chars++; if (chars % 2) S.click(0); }
+            const txt = LINES.slice(0, typed).join('\n') + (typed ? '\n' : '') + LINES[typed].slice(0, n);
+            if (txt !== termText) { termText = txt; drawTerm(txt, true); }
+            if (n >= LINES[typed].length + 9) { typed++; chars = 0; lineAt = t; }
+          } else if (termText !== 'done') { termText = 'done'; drawTerm(LINES.join('\n'), true); }
+          const ta = seg(t, A.term, A.term + 250) * (1 - focus * 0.55), tb = focus * 7, sc2 = 0.96 + 0.04 * seg(t, A.term, A.term + 300) + focus * 0.06;
+          g.save(); g.globalAlpha = ta; if (tb > 0.2) g.filter = `blur(${tb.toFixed(1)}px)`;
+          g.translate(W / 2 + cam.x * 0.6, H / 2 + cam.y * 0.6); g.scale(sc2, sc2); g.drawImage(term, -TW / 2, -TH / 2, TW, TH); g.restore();
+        }
+        if (t > A.trace + 300 && t < A.trace + 2100 && t > nextChirp) { S.chirp(0); nextChirp = t + 90 + Math.random() * 120; }
+        const hp = Math.floor(seg(t, A.trace + 300, A.trace + 2000) * (hops.length - 1));
+        if (t > A.trace + 300 && hp > hopSeen) { hopSeen = hp; S.ping(0, hops[hp][0]); }
+      } else if (t < A.w4 + WHIP / 2) {
+        // act II: kinetic type, one card per beat
+        const i = t < A.w2 + WHIP / 2 ? 0 : t < A.w3 + WHIP / 2 ? 1 : 2, st = [A.w1, A.w2, A.w3][i] + WHIP / 2;
+        kine(KINE[i][0], KINE[i][1], t - st);
+      } else if (t < A.boom) {
+        // act III: decrypt, datamosh, converge
+        const p = seg(t, A.w4 + WHIP / 2, A.mosh), n = 28, f = Math.round(p * n);
+        if (t < A.conv + 200) {
+          g.font = '14px ui-monospace, Consolas, monospace'; g.textAlign = 'center'; g.fillStyle = '#9dffb5'; g.shadowColor = '#5f9'; g.shadowBlur = 10;
+          g.fillText(`DECRYPTING WEST-EDIT  [${'█'.repeat(f)}${'░'.repeat(n - f)}]  ${String(Math.round(p * 100)).padStart(3)}%`, W / 2, H / 2);
+          g.globalAlpha = 0.4; for (let r = 0; r < 6; r++) g.fillText(Array.from({ length: 36 }, () => CODE[(Math.random() * CODE.length) | 0]).join(''), W / 2, H / 2 + (r - 2.5) * 34 + (r > 2 ? 34 : 0));
+          g.globalAlpha = 1; g.shadowBlur = 0; g.textAlign = 'start';
+          if (t > nextChirp) { S.chirp(0); nextChirp = t + 140 + Math.random() * 120; }
+        }
+        u.mo = Math.sin(seg(t, A.mosh - 150, A.conv + 350) * Math.PI) * 1; u.ab += u.mo * 0.01;
+        if (t >= A.conv && !parts) {
+          const lay = LAY[1], s = sp[1];
+          parts = titlePts().map(([x, y]) => { const c = (Math.random() * drops[1].length) | 0; return { x: drops[1][c].x, y: drops[1][c].y, tx: x, ty: y, s: (Math.random() * 40) | 0, d: Math.random() * 260 }; });
+          void lay; void s;
+        }
+      }
+      g.restore();
+      if (parts && t < A.off) {
+        // the rain becomes the title; then it hits
+        const k = t - A.conv, s = sp[1], cell = s.g.cell, hold = seg(t, A.boom, A.off), z = 1 + hold * 0.07;
+        g.save(); g.translate(W / 2, H / 2); g.scale(z, z); g.translate(-W / 2, -H / 2);
+        if (t > A.boom) lightRays(t, 0.35 * (1 - hold * 0.4), W / 2, H / 2 - H * 0.55, 3);
+        for (const p of parts) {
+          const e = ease((k - p.d) / 750), x = p.x + (p.tx - p.x) * e, y = p.y + (p.ty - p.y) * e;
+          if (Math.random() < 0.03) p.s = (p.s + 1) % 40;
+          g.globalAlpha = 0.5 + e * 0.5; g.drawImage((e > 0.98 && t > A.boom ? s.w : e > 0.98 ? s.a : s.g).c, (p.s % s.g.n) * cell, 0, cell, cell, x - cell / 2, y - cell / 2, cell, cell);
+        }
+        g.globalAlpha = 1;
+        if (t > A.boom) { // the solid title burns in under the glyphs at the hit
+          const ow = Math.min(W * 0.78, 1000); g.save(); g.globalAlpha = 0.92 * seg(t, A.boom, A.boom + 260); g.textAlign = 'center'; g.textBaseline = 'middle';
+          g.font = `${ow * 0.22 * 0.8}px Rye, Georgia, serif`; g.shadowColor = 'rgb(255 180 120/.9)'; g.shadowBlur = 40; g.fillStyle = '#fff4e6'; g.fillText('WEST EDIT', W / 2, H / 2); g.restore();
+        }
+        if (t > A.boom) { const sh = (t - A.boom) / 800; if (sh < 1) { g.strokeStyle = `rgb(255 220 180/${1 - sh})`; g.lineWidth = 8 * (1 - sh) + 1; g.beginPath(); g.arc(W / 2, H / 2, ease(sh) * Math.hypot(W, H) * 0.7, 0, 7); g.stroke(); } }
         g.restore();
+        if (t > A.boom && !run.hit) { run.hit = true; restoreText(); }
+        const b = seg(t, A.boom, A.boom + 550); if (t > A.boom) { u.fl = (1 - b) * 0.85 * (b < 1 ? 1 : 0); u.ab += (1 - b) * 0.02; const shk = (1 - seg(t, A.boom, A.boom + 700)) * 14; g.setTransform(q, 0, 0, q, 0, 0); cam.x += (Math.random() - 0.5) * shk; view.style.translate = `${((Math.random() - 0.5) * shk).toFixed(1)}px ${((Math.random() - 0.5) * shk).toFixed(1)}px`; }
+        if (t > A.boom + 700) view.style.translate = '';
       }
-      if (t > T.trace) facts.classList.add('on');
-      // terminal: boot lines, then a decrypting bar
-      if (t > 1000) term.classList.add('on');
-      if (t > 1300 && typed < LINES.length) {
-        if (!lineAt) lineAt = t;
-        const line = LINES[typed], n = Math.floor((t - lineAt) / 18);
-        pre.textContent = LINES.slice(0, typed).join('\n') + (typed ? '\n' : '') + line.slice(0, n);
-        if (n >= line.length + 10) { typed++; lineAt = t; blip(420 + typed * 40); if (typed === LINES.length) decrypt = t; }
-      }
-      if (decrypt > 0 && !particles) {
-        const p = clamp((t - decrypt) / 1600, 0, 1), n = 24, f = Math.round(p * n);
-        pre.textContent = LINES.join('\n') + `\n> decrypting west-edit [${'█'.repeat(f)}${'░'.repeat(n - f)}] ${Math.round(p * 100)}%` + (p >= 1 ? '\n> access granted' : '');
-        if (p >= 1 && t - decrypt > 2100) { // converge into WEST EDIT
-          blip(880); facts.classList.remove('on'); term.classList.add('dim'); tc = t;
-          particles = targets().map(([x, y]) => { const c = (Math.random() * cols) | 0; return { x: c * FS, y: drops[c].y, tx: x, ty: y, ch: GLY[(Math.random() * GLY.length) | 0], d: Math.random() * 250 }; });
+      // CRT drops out, then back in over the mountains
+      if (t >= A.off && t < A.on2) u.pw = 1 - seg(t, A.off, A.off + 330);
+      if (t >= A.on2) {
+        u.pw = seg(t, A.on2, A.on2 + 450);
+        if (!built && t > A.portal - 500) { built = true; buildApp(); }
+        const hor = terrain(t);
+        // the title waits in the sky ahead; the camera dollies at it and goes through
+        const ta = seg(t, A.title2, A.title2 + 600), grow = 1 + Math.pow(ease2(seg(t, A.title2, A.portal + 600)), 2) * 5;
+        if (ta > 0) {
+          g.save(); g.translate(W / 2, hor - H * 0.08); g.scale(grow, grow); g.globalAlpha = ta * (1 - seg(t, A.portal, A.portal + 450)); g.textAlign = 'center'; g.textBaseline = 'middle';
+          g.font = `${Math.min(W * 0.09, 80)}px Rye, Georgia, serif`; g.shadowColor = 'rgb(255 180 120/.8)'; g.shadowBlur = 30; g.fillStyle = '#fff4e6'; g.fillText('WEST EDIT', 0, 0); g.restore();
+        }
+        const pp = seg(t, A.portal, A.portal + 1100); u.zb = Math.sin(pp * Math.PI) * 0.12; u.ab += u.zb * 0.08;
+        if (clone && t >= A.portal && tApp < 0) {
+          const f = fill(), r = Math.pow(pp, 2.2) * Math.hypot(W, H) * 0.62, cx = W / 2, cy = hor - H * 0.08 + (H / 2 - (hor - H * 0.08)) * pp;
+          const m = 1.3 - 0.3 * ease2(pp), S2 = f.s * m, X = W / 2 - (W / 2 - f.x) * m, Y = H / 2 - (H / 2 - f.y) * m;
+          clone.style.clipPath = `circle(${(r / S2).toFixed(1)}px at ${((cx - X) / S2).toFixed(1)}px ${((cy - Y) / S2).toFixed(1)}px)`;
+          clone.style.transform = `translate(${X}px,${Y}px) scale(${S2})`;
+          if (appStart < 0) appStart = t;
+          if (t > A.portal + 300) clone.classList.remove('boot');
+          Object.assign(ringEl.style, { width: `${2 * r}px`, height: `${2 * r}px`, left: `${cx}px`, top: `${cy}px`, opacity: String(pp < 1 ? 1 : 0) });
+          if (pp >= 1) { tApp = t; clone.style.clipPath = ''; clone.style.transform = `translate(${f.x}px,${f.y}px) scale(${f.s})`; ringEl.style.opacity = '0'; toEditor(); }
         }
       }
-      if (particles) {
-        const k = t - tc, zoom = tZoom > 0 ? Math.pow(ease2((t - tZoom) / 1300), 2) * 40 : 0;
-        g.save(); g.translate(W / 2, H / 2); g.scale(1 + zoom, 1 + zoom); g.translate(-W / 2, -H / 2);
-        g.shadowColor = '#ffb070'; g.shadowBlur = 10; g.font = '11px ui-monospace, Consolas, monospace';
-        for (const p of particles) {
-          const e = ease((k - p.d) / 900), x = p.x + (p.tx - p.x) * e, y = p.y + (p.ty - p.y) * e;
-          if (Math.random() < 0.04) p.ch = GLY[(Math.random() * GLY.length) | 0];
-          g.fillStyle = e > 0.98 ? '#fff4e0' : '#9dffb5'; g.fillText(p.ch, x - 3, y + 4);
-        }
-        g.restore();
-        if (k > 1400 && tShock < 0) { tShock = t; blip(160, 0.5, 'sine', 0.06); box.classList.add('flash'); restoreText(); }
-        if (tShock > 0) { const s = (t - tShock) / 700; if (s < 1) { g.strokeStyle = `rgb(255 220 180/${1 - s})`; g.lineWidth = 6 * (1 - s) + 1; g.beginPath(); g.arc(W / 2, H / 2, ease(s) * Math.hypot(W, H) * 0.7, 0, 7); g.stroke(); } }
-        if (tShock > 0 && t - tShock > 900 && tZoom < 0) { tZoom = t; blip(90, 1.2, 'sine', 0.05); buildApp(); }
+      if (clone && appStart >= 0 || (tApp > 0 && t >= A.app)) {
+        if (appStart < 0) appStart = t;
+        if (tApp > 0) { clone.classList.remove('boot'); box.classList.add('clear'); }
+        appFrame(t - appStart);
       }
-      // the portal: the title opens and the app is behind it
-      if (tZoom > 0 && clone) {
-        const z = (t - tZoom) / 1300, f = fill();
-        if (tApp < 0) {
-          const r = Math.max(0, ease2(z) * Math.hypot(W, H) * 0.6);
-          clone.style.clipPath = `circle(${r}px at ${W / 2 - f.x}px ${H / 2 - f.y}px)`; clone.style.transform = `translate(${f.x}px,${f.y}px) scale(${f.s * (1.25 - 0.25 * ease2(z))})`; clone.style.transformOrigin = '0 0';
-          if (z >= 1) { tApp = t; clone.style.clipPath = ''; clone.classList.remove('boot'); toEditor(); }
-        }
-      }
-      if (tApp > 0) {
-        const k = t - tApp; appFrame(k);
-        if (k > 1000) box.classList.add('clear');
-        if (k > 5000 && tBack < 0) { tBack = t; box.classList.add('pull'); }
-      }
-      if (tBack > 0) { // camera pulls back out and the copy lands on the real editor
-        const p = ease2((t - tBack) / 1500), f = fill(), r = realApp.getBoundingClientRect();
-        const s = f.s + (1 - f.s) * p, x = f.x + (r.left - f.x) * p, y = f.y + (r.top - f.y) * p;
+      if (t >= A.back && clone) {
+        // pull back and land exactly on the real editor, measured every frame
+        const p = ease2(seg(t, A.back, A.back + 1500)), f = fill(), r = realApp.getBoundingClientRect();
+        const s = f.s + (r.width / parseFloat(clone.style.width) - f.s) * p, x = f.x + (r.left - f.x) * p, y = f.y + (r.top - f.y) * p;
         clone.style.transform = `translate(${x}px,${y}px) scale(${s})`;
-        if (p >= 1) end(false);
+        if (p >= 1) { end(false); return; }
+      }
+      if (!box.classList.contains('clear')) {
+        if (post) post.draw(sc, u);
+        else { view.style.transform = `scale(${clamp(u.pw * 3, 0.004, 1)},${clamp((u.pw - 0.3) * 1.43, 0.004, 1)})`; }
       }
     };
-    blip(120, 0.25, 'sawtooth', 0.025);
     raf = requestAnimationFrame(frame);
   }
 
@@ -1138,7 +1573,6 @@ const scene = photoP.then((img) => {
     if (buf === 'west') { buf = ''; if (run) { run.end(); setTimeout(start, 450); } else start(); }
   });
 })();
-
 
 /* Knock it over: the cursor becomes a rook and you knock the tiles over yourself. The tiles are
    small rigid bodies (boxes with mass, spin, friction and restitution) and "Tidy up" springs
@@ -1384,7 +1818,7 @@ const scene = photoP.then((img) => {
   grid.addEventListener('pointerdown', (e) => {
     if (state !== 'live') return;
     R.cx = e.clientX; R.cy = e.clientY;
-    if (e.pointerType === 'touch') { touching = true; grid.setPointerCapture(e.pointerId); }
+    if (e.pointerType === 'touch') { touching = true; try { grid.setPointerCapture(e.pointerId); } catch { /* no capture */ } }
     armed = true; inSec = true; setRook();
   });
   const lift = () => { if (touching) { touching = false; setRook(); } };
