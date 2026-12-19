@@ -886,39 +886,48 @@ const hovering = (e) => e.pointerType === 'mouse' || e.buttons;
   set(0.5);
 })();
 
-/* Knock it over: the feature grid turns into a pile of physical tiles you can throw. */
+/* Knock it over: a rook slides across in a straight line and bowls the tiles over; then you can throw them. */
 (() => {
   const grid = document.querySelector('#everything .grid'), btn = document.getElementById('knock'); if (!grid || !btn) return;
   if (calm) { btn.hidden = true; return; }
   const tiles = [...grid.children];
-  let on = false, raf = 0, B = [], GW = 0, GH = 0, shown = true;
+  let on = false, raf = 0, B = [], GW = 0, GH = 0, shown = true, rook = null;
+  const ROOK = '<svg viewBox="0 0 40 56" aria-hidden="true"><path fill="#ececec" d="M5 3h6v5h5V3h8v5h5V3h6v11l-5 4v21l5 5v5H5v-5l5-5V18l-5-4z"/><path fill="#0a0a0a" opacity=".18" d="M10 18h20v3H10zM10 36h20v3H10z"/><rect fill="#ececec" x="2" y="49" width="36" height="7" rx="2"/></svg>';
   const G = 0.7, REST = 0.42, FR = 0.985;
   const loop = () => {
     raf = 0; if (!shown) return;
     let busy = false;
+    if (rook) {
+      rook.vx = Math.min(rook.vx + 1.6, 30); rook.x += rook.vx; busy = true;
+      rook.el.style.transform = `translateX(${rook.x.toFixed(1)}px)`;
+      const front = rook.x + rook.w;
+      for (const b of B) if (!b.free && front > b.hx + b.w * 0.15) { b.free = true; b.vx = rook.vx * (0.7 + Math.random() * 0.5); b.vy = -5 - Math.random() * 7; b.vr = 6 + Math.random() * 8; }
+      if (rook.x > GW + 40) { rook.el.remove(); rook = null; }
+    }
     for (const b of B) {
       if (b.held) { b.vx = (b.tx - b.x) * 0.5; b.vy = (b.ty - b.y) * 0.5; }
+      else if (on && !b.free) { b.vx = b.vy = 0; }
       else if (on) { b.vy += G; b.vx *= FR; b.vy *= FR; }
       else { b.vx = (b.vx - b.x * 0.1) * 0.78; b.vy = (b.vy - b.y * 0.1) * 0.78; }
       b.x += b.vx; b.y += b.vy;
-      if (on && !b.held) {
+      if (on && !b.held && b.free) {
         const L = b.hx + b.x, T = b.hy + b.y;
         if (L < 0) { b.x = -b.hx; b.vx = Math.abs(b.vx) * REST; }
         if (L + b.w > GW) { b.x = GW - b.w - b.hx; b.vx = -Math.abs(b.vx) * REST; }
         if (T + b.h > GH) { b.y = GH - b.h - b.hy; b.vy = -Math.abs(b.vy) * REST; b.vx *= 0.8; b.vr *= 0.6; }
-        if (T < -400) { b.y = -400 - b.hy; b.vy = Math.abs(b.vy) * REST; }
+        if (T < -30) { b.y = -30 - b.hy; b.vy = Math.abs(b.vy) * REST; }
       }
     }
     if (on) for (let it = 0; it < 2; it++) for (let i = 0; i < B.length; i++) for (let j = i + 1; j < B.length; j++) {
       const a = B[i], c = B[j], ax = a.hx + a.x, ay = a.hy + a.y, cx = c.hx + c.x, cy = c.hy + c.y;
       const ox = Math.min(ax + a.w, cx + c.w) - Math.max(ax, cx), oy = Math.min(ay + a.h, cy + c.h) - Math.max(ay, cy);
       if (ox <= 0 || oy <= 0) continue;
-      const ma = a.held ? 0 : 1, mc = c.held ? 0 : 1, tot = ma + mc; if (!tot) continue;
+      const ma = a.held || !a.free ? 0 : 1, mc = c.held || !c.free ? 0 : 1, tot = ma + mc; if (!tot) continue;
       if (ox < oy) { const s = ax < cx ? -1 : 1; a.x += s * ox * ma / tot; c.x -= s * ox * mc / tot; const rv = a.vx - c.vx; if (rv * s < 0) { const k = (1 + REST) * rv / tot; a.vx -= k * ma; c.vx += k * mc; } }
       else { const s = ay < cy ? -1 : 1; a.y += s * oy * ma / tot; c.y -= s * oy * mc / tot; const rv = a.vy - c.vy; if (rv * s < 0) { const k = (1 + REST) * rv / tot; a.vy -= k * ma; c.vy += k * mc; a.vx *= 0.9; c.vx *= 0.9; } }
     }
     for (const b of B) {
-      const tr = on ? clamp(b.vx * 1.6, -14, 14) : 0; b.vr = (b.vr + (tr - b.r) * 0.12) * 0.82; b.r += b.vr;
+      const tr = on && b.free ? clamp(b.vx * 1.6, -14, 14) : 0; b.vr = (b.vr + (tr - b.r) * 0.12) * 0.82; b.r += b.vr;
       const m = Math.abs(b.vx) + Math.abs(b.vy) + Math.abs(b.vr) + (on ? 0 : Math.abs(b.x) + Math.abs(b.y) + Math.abs(b.r));
       if (m > 0.05 || b.held) busy = true;
       b.el.style.transform = on || m > 0.05 ? `translate(${b.x.toFixed(1)}px,${b.y.toFixed(1)}px) rotate(${b.r.toFixed(2)}deg)` : '';
@@ -931,13 +940,17 @@ const hovering = (e) => e.pointerType === 'mouse' || e.buttons;
     on = !on; btn.setAttribute('aria-pressed', on); btn.textContent = on ? 'Tidy up' : 'Knock it over';
     if (on) {
       GW = grid.clientWidth; GH = grid.clientHeight + 120; grid.style.height = `${GH}px`; grid.classList.add('knocked');
-      B = tiles.map((el) => ({ el, hx: el.offsetLeft, hy: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight, x: 0, y: 0, vx: (Math.random() - 0.5) * 22, vy: -8 - Math.random() * 14, r: 0, vr: (Math.random() - 0.5) * 8, held: false, tx: 0, ty: 0 }));
+      B = tiles.map((el) => ({ el, hx: el.offsetLeft, hy: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight, x: 0, y: 0, vx: 0, vy: 0, r: 0, vr: 0, held: false, free: false, tx: 0, ty: 0 }));
+      const h = Math.min(260, grid.clientHeight * 0.9), w = h * 40 / 56, el = mk('div', 'rook', ROOK);
+      Object.assign(el.style, { width: `${w}px`, height: `${h}px`, bottom: '120px' }); grid.append(el);
+      rook = { el, x: -w - 30, w, vx: 4 };
+    } else if (rook) { rook.el.remove(); rook = null;
     }
     kick();
   });
   tiles.forEach((el, i) => {
     let sx = 0, sy = 0;
-    el.addEventListener('pointerdown', (e) => { if (!on || e.button) return; const b = B[i]; el.setPointerCapture(e.pointerId); b.held = true; sx = e.clientX - b.x; sy = e.clientY - b.y; b.tx = b.x; b.ty = b.y; el.classList.add('held'); kick(); });
+    el.addEventListener('pointerdown', (e) => { if (!on || e.button || !B[i]?.free) return; const b = B[i]; el.setPointerCapture(e.pointerId); b.held = true; sx = e.clientX - b.x; sy = e.clientY - b.y; b.tx = b.x; b.ty = b.y; el.classList.add('held'); kick(); });
     el.addEventListener('pointermove', (e) => { const b = B[i]; if (b?.held) { b.tx = e.clientX - sx; b.ty = e.clientY - sy; } });
     const up = () => { const b = B[i]; if (b?.held) { b.held = false; el.classList.remove('held'); kick(); } };
     el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
