@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Guide · West Edit</title>
+<meta name="description" content="How to install and use West Edit: workspaces, tools, keyboard shortcuts, the optional assistant, privacy and building from source." />
+<meta property="og:title" content="West Edit guide" />
+<meta property="og:description" content="Install West Edit and learn its tools, shortcuts and assistant." />
+<meta property="og:image" content="https://d1egs.github.io/west-edit/assets/editor.jpg" />
+<meta property="og:type" content="article" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="theme-color" content="#000000" />
+<link rel="icon" type="image/png" href="assets/logo.png" />
+<link rel="preload" href="assets/rye.woff2" as="font" type="font/woff2" crossorigin />
+<link rel="stylesheet" href="assets/site.css?v=0.3.0g" />
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="nav scrolled"><div class="in">
+  <a class="brand" href="index.html"><img src="assets/logo.png" alt="" width="28" height="28" />West Edit</a>
+  <nav aria-label="Main"><a href="index.html#try">Try it</a><a href="index.html#tools">Tools</a><a href="index.html#download">Download</a><a href="guide.html" aria-current="page">Docs</a><a href="changelog.html">Changelog</a></nav>
+  <a class="btn sm primary" href="index.html#download">Download</a>
+</div></header>
+
+<main id="main" class="doc">
+  <nav class="toc" aria-label="On this page">
+    <b>Guide</b>
+    <a href="#start">Getting started</a>
+    <a href="#install">Install</a>
+    <a href="#workspaces">Workspaces</a>
+    <a href="#tools">Tools</a>
+    <a href="#shortcuts">Keyboard shortcuts</a>
+    <a href="#assistant">Assistant</a>
+    <a href="#privacy">Privacy</a>
+    <a href="#build">Build from source</a>
+  </nav>
+  <article class="prose">
+    <h1>Guide</h1>
+    <p class="lead-sm">Everything you need to install West Edit and find your way around it.</p>
+
+    <h2 id="start">Getting started</h2>
+    <p>West Edit is a free, open-source photo editor with a Rust image engine. The installer is about 1.6 MB on Windows and the app opens in well under a second. There is no account and no telemetry.</p>
+    <ol>
+      <li>Download the build for your system from the <a href="index.html#download">download section</a> or the <a href="https://github.com/D1egs/west-edit/releases/latest">latest release</a>.</li>
+      <li>Open the app. Home shows your projects; start a new one with <kbd>Ctrl+N</kbd> or open a picture with <kbd>Ctrl+O</kbd>. You can also drop images straight onto the window.</li>
+      <li>Pick a tool on the left, set its options on the right, and edit. Every change is a history step you can undo.</li>
+      <li>Export PNG, JPG or WebP with <kbd>Ctrl+Alt+E</kbd>, or save a <code>.wedit</code> project file to keep layers editable.</li>
+    </ol>
+
+    <h2 id="install">Install</h2>
+    <h3>Windows 10 and 11</h3>
+    <p>Run <code>West.Edit_0.3.0_x64-setup.exe</code> (or the <code>.msi</code> package). The installer is not code-signed yet, so SmartScreen may warn about an unrecognised app: choose <strong>More info</strong>, then <strong>Run anyway</strong>.</p>
+    <h3>macOS 11 and later (Apple silicon)</h3>
+    <p>Open <code>West.Edit_0.3.0_aarch64.dmg</code> and drag West Edit to Applications. The app is not notarized yet, so the first time, right-click (or Control-click) the app and choose <strong>Open</strong>, then confirm. If macOS still refuses to open it, run this once in Terminal:</p>
+    <pre><code>xattr -cr "/Applications/West Edit.app"</code></pre>
+    <h3>Linux</h3>
+    <p>Use the <code>.AppImage</code> (make it executable, then run it), the <code>.deb</code> for Debian and Ubuntu, or the <code>.rpm</code> for Fedora. West Edit needs WebKitGTK 4.1, which current Ubuntu, Fedora and Debian already include.</p>
+    <p>Each platform uses the system's own web view (WebView2, WKWebView or WebKitGTK), which is why the download is so small.</p>
+
+    <h2 id="workspaces">Workspaces</h2>
+    <p>Home offers three workspaces. Layers, blend modes and the engine work the same in all of them.</p>
+    <ul>
+      <li><strong>Image</strong>: the photo editor, with layers, selections, retouching, adjustments, filters and text.</li>
+      <li><strong>GIF</strong>: build a loop frame by frame, drop frames, set the size and frame rate, and export an animated GIF encoded in Rust with per-frame palettes.</li>
+      <li><strong>Video</strong>: a media bin and multi-track timeline with trim, split, ripple delete, snapping, keyframes, speed, transitions, animated titles and audio with waveforms and fades. Export MP4 (H.264 and AAC through WebCodecs) or WebM where WebCodecs is missing.</li>
+    </ul>
+
+    <h2 id="tools">Tools</h2>
+    <table>
+      <thead><tr><th>Group</th><th>What it does</th></tr></thead>
+      <tbody>
+        <tr><td>Retouching</td><td>Liquify (push, pull, expand, pinch, twirl, restore, smooth) on a lossless displacement field. Face sculpting on a moving-least-squares warp with a 21-point front mesh and a side-profile mode. Healing brush, clone stamp, smudge, blur, sharpen, dodge, burn and sponge.</td></tr>
+        <tr><td>Painting</td><td>Brush and eraser with size, hardness, opacity, flow and spacing, built-in presets, your own presets, and pen pressure.</td></tr>
+        <tr><td>Selections</td><td>Rectangular and elliptical marquee, lasso, polygonal and magnetic lasso, magic wand, quick selection and selection brush. Add, subtract, intersect, feather, expand, contract, smooth and invert. Every tool respects the selection.</td></tr>
+        <tr><td>Adjustments</td><td>Exposure, brightness, contrast, levels, curves, temperature, tint, saturation, vibrance, hue, skin smoothing, vignette, grain and gradient map, with a live preview.</td></tr>
+        <tr><td>Filters</td><td>The filter gallery (<kbd>Ctrl+Shift+F</kbd>) has 18 Rust filters in six groups: blur, artistic, distort, colour, light and noise, with a drag-to-compare preview.</td></tr>
+        <tr><td>Text</td><td>Editable text layers with font, weight, italic, alignment, letter spacing, line height, outline and shadow.</td></tr>
+        <tr><td>Layers</td><td>Blend modes, opacity, reorder, merge and duplicate. Click an object on the canvas to select it, with scale and rotate handles and a right-click menu.</td></tr>
+        <tr><td>Workspace</td><td>Projects with thumbnails, folders and search, tabs, autosave and crash recovery. Rulers, guides, grid and snapping; crop, resize, rotate and flip.</td></tr>
+      </tbody>
+    </table>
+
+    <h2 id="shortcuts">Keyboard shortcuts</h2>
+    <p>On macOS, <kbd>Ctrl</kbd> means <kbd>⌘</kbd>. Press <kbd>Shift</kbd> with a tool key to cycle through its group. Every menu shortcut can be changed in <strong>Help → Keyboard shortcuts</strong> (<kbd>Ctrl+/</kbd>).</p>
+    <h3>Tools</h3>
+    <table><tbody>
+      <tr><td>Move</td><td><kbd>V</kbd></td></tr>
+      <tr><td>Marquee</td><td><kbd>M</kbd></td></tr>
+      <tr><td>Lasso, polygonal, magnetic</td><td><kbd>L</kbd></td></tr>
+      <tr><td>Magic wand, quick selection, selection brush</td><td><kbd>W</kbd></td></tr>
+      <tr><td>Crop</td><td><kbd>C</kbd></td></tr>
+      <tr><td>Healing brush / clone stamp</td><td><kbd>J</kbd> / <kbd>S</kbd></td></tr>
+      <tr><td>Brush / eraser</td><td><kbd>B</kbd> / <kbd>E</kbd></td></tr>
+      <tr><td>Liquify / face reshape</td><td><kbd>Y</kbd></td></tr>
+      <tr><td>Blur, sharpen, smudge</td><td><kbd>R</kbd></td></tr>
+      <tr><td>Dodge, burn, sponge</td><td><kbd>O</kbd></td></tr>
+      <tr><td>Text / transform</td><td><kbd>T</kbd></td></tr>
+      <tr><td>Adjustments</td><td><kbd>A</kbd></td></tr>
+      <tr><td>Hand / zoom</td><td><kbd>H</kbd> / <kbd>Z</kbd></td></tr>
+    </tbody></table>
+    <h3>Image workspace</h3>
+    <table><tbody>
+      <tr><td>New / open / save</td><td><kbd>Ctrl+N</kbd> / <kbd>Ctrl+O</kbd> / <kbd>Ctrl+S</kbd></td></tr>
+      <tr><td>Save as .wedit file</td><td><kbd>Ctrl+Shift+S</kbd></td></tr>
+      <tr><td>Place image as layer</td><td><kbd>Ctrl+Shift+P</kbd></td></tr>
+      <tr><td>Export / quick export PNG</td><td><kbd>Ctrl+Alt+E</kbd> / <kbd>Ctrl+Shift+E</kbd></td></tr>
+      <tr><td>Close document</td><td><kbd>Ctrl+W</kbd></td></tr>
+      <tr><td>Undo / redo</td><td><kbd>Ctrl+Z</kbd> / <kbd>Ctrl+Shift+Z</kbd></td></tr>
+      <tr><td>Clear / fill with foreground</td><td><kbd>Delete</kbd> / <kbd>Alt+Backspace</kbd></td></tr>
+      <tr><td>Layer via copy / via cut</td><td><kbd>Ctrl+J</kbd> / <kbd>Ctrl+Shift+J</kbd></td></tr>
+      <tr><td>Copy / paste object</td><td><kbd>Ctrl+C</kbd> / <kbd>Ctrl+V</kbd></td></tr>
+      <tr><td>Levels / curves</td><td><kbd>Ctrl+L</kbd> / <kbd>Ctrl+M</kbd></td></tr>
+      <tr><td>Desaturate</td><td><kbd>Ctrl+Shift+U</kbd></td></tr>
+      <tr><td>Image size</td><td><kbd>Ctrl+Alt+I</kbd></td></tr>
+      <tr><td>New layer / merge down</td><td><kbd>Ctrl+Shift+N</kbd> / <kbd>Ctrl+E</kbd></td></tr>
+      <tr><td>Bring forward / send backward</td><td><kbd>Ctrl+]</kbd> / <kbd>Ctrl+[</kbd></td></tr>
+      <tr><td>Bring to front / send to back</td><td><kbd>Ctrl+Shift+]</kbd> / <kbd>Ctrl+Shift+[</kbd></td></tr>
+      <tr><td>Select all / deselect / inverse</td><td><kbd>Ctrl+A</kbd> / <kbd>Ctrl+D</kbd> / <kbd>Ctrl+Shift+I</kbd></td></tr>
+      <tr><td>Feather selection</td><td><kbd>Shift+F6</kbd></td></tr>
+      <tr><td>Filter gallery</td><td><kbd>Ctrl+Shift+F</kbd></td></tr>
+      <tr><td>Zoom in / out</td><td><kbd>Ctrl+=</kbd> / <kbd>Ctrl+-</kbd></td></tr>
+      <tr><td>Fit on screen / actual pixels</td><td><kbd>Ctrl+0</kbd> / <kbd>Ctrl+1</kbd></td></tr>
+      <tr><td>Compare with original</td><td><kbd>\</kbd></td></tr>
+      <tr><td>Rulers / grid / snapping</td><td><kbd>Ctrl+R</kbd> / <kbd>Ctrl+'</kbd> / <kbd>Ctrl+Shift+;</kbd></td></tr>
+      <tr><td>Assistant panel</td><td><kbd>Ctrl+K</kbd></td></tr>
+      <tr><td>Properties and layers panel</td><td><kbd>Tab</kbd></td></tr>
+      <tr><td>Settings</td><td><kbd>Ctrl+,</kbd></td></tr>
+      <tr><td>Keyboard shortcuts</td><td><kbd>Ctrl+/</kbd></td></tr>
+    </tbody></table>
+    <h3>Video workspace</h3>
+    <table><tbody>
+      <tr><td>Play / pause</td><td><kbd>Space</kbd></td></tr>
+      <tr><td>Split at playhead</td><td><kbd>Ctrl+B</kbd></td></tr>
+      <tr><td>Trim start / end to playhead</td><td><kbd>Q</kbd> / <kbd>W</kbd></td></tr>
+      <tr><td>Duplicate</td><td><kbd>Ctrl+D</kbd></td></tr>
+      <tr><td>Delete / ripple delete</td><td><kbd>Delete</kbd> / <kbd>Shift+Delete</kbd></td></tr>
+      <tr><td>Select all</td><td><kbd>Ctrl+A</kbd></td></tr>
+      <tr><td>Add text</td><td><kbd>T</kbd></td></tr>
+      <tr><td>Previous / next frame</td><td><kbd>←</kbd> / <kbd>→</kbd></td></tr>
+      <tr><td>Previous / next clip edge</td><td><kbd>↑</kbd> / <kbd>↓</kbd></td></tr>
+      <tr><td>Zoom timeline / zoom to fit</td><td><kbd>+</kbd> <kbd>-</kbd> / <kbd>Shift+Z</kbd></td></tr>
+      <tr><td>Toggle snapping / main track magnet</td><td><kbd>N</kbd> / <kbd>M</kbd></td></tr>
+      <tr><td>Full screen preview</td><td><kbd>F</kbd></td></tr>
+      <tr><td>Save project</td><td><kbd>Ctrl+S</kbd></td></tr>
+    </tbody></table>
+
+    <h2 id="assistant">Assistant</h2>
+    <p>The assistant is optional and off until you connect it. Open it with <kbd>Ctrl+K</kbd> and choose a provider.</p>
+    <h3>OpenRouter</h3>
+    <p>Create a key at <a href="https://openrouter.ai/keys">openrouter.ai/keys</a> and paste it in. The key is stored only on your computer and sent only to OpenRouter; you pay OpenRouter directly for what you use. <strong>Auto</strong> picks the strongest current model that can both see images and use tools, or you can choose any model yourself.</p>
+    <h3>Any OpenAI-compatible server</h3>
+    <p>Choose a custom endpoint and enter its address. Presets are included:</p>
+    <table><tbody>
+      <tr><td>Ollama</td><td><code>http://localhost:11434/v1</code> (no key)</td></tr>
+      <tr><td>LM Studio</td><td><code>http://localhost:1234/v1</code> (no key)</td></tr>
+      <tr><td>OpenAI</td><td><code>https://api.openai.com/v1</code> (key)</td></tr>
+      <tr><td>Groq</td><td><code>https://api.groq.com/openai/v1</code> (key)</td></tr>
+    </tbody></table>
+    <p>Ask in plain words. It can find Creative Commons photos on Openverse (each layer keeps the creator and licence), draw SVG art onto a new layer, add text, adjust colour, edit layers and, with an image model, generate images. Every AI edit is a normal history step, so <kbd>Ctrl+Z</kbd> undoes it.</p>
+
+    <h2 id="privacy">Privacy</h2>
+    <ul>
+      <li>Projects live on your computer. There is no account and no telemetry.</li>
+      <li>The app only goes online when you use the assistant or picture search: chat goes straight to the provider you chose, and image search goes to Openverse and Wikimedia Commons.</li>
+      <li>The desktop app can write files only to Desktop, Pictures, Documents and Downloads, plus wherever you pick in a save dialog.</li>
+      <li>Found a vulnerability? Please report it privately; see <a href="https://github.com/D1egs/west-edit/blob/main/SECURITY.md">SECURITY.md</a>.</li>
+    </ul>
+
+    <h2 id="build">Build from source</h2>
+    <p>You need <a href="https://nodejs.org">Node.js</a> 20+ and <a href="https://rustup.rs">Rust</a> stable, plus the <a href="https://tauri.app/start/prerequisites/">Tauri prerequisites</a> for your system (MSVC build tools on Windows, Xcode command line tools on macOS, WebKitGTK 4.1 on Linux).</p>
+    <pre><code>git clone https://github.com/D1egs/west-edit.git
+cd west-edit
+npm install
+
+npm run tauri dev       # desktop app with hot reload
+npm run tauri build     # installers in src-tauri/target/release/bundle</code></pre>
+    <p>The image engine ships prebuilt as <code>src/engine/west_edit_engine.wasm</code>. After changing anything in <code>engine/</code>, rebuild it:</p>
+    <pre><code>rustup target add wasm32-unknown-unknown
+npm run build:engine
+npm run test:engine</code></pre>
+  </article>
+</main>
+
+<footer><div class="in">
+  <a class="brand" href="index.html"><img src="assets/logo.png" alt="" width="22" height="22" />West Edit</a>
+  <a href="guide.html">Docs</a><a href="changelog.html">Changelog</a><a href="https://github.com/D1egs/west-edit/releases">Releases</a><a href="https://github.com/D1egs/west-edit">GitHub</a><a href="https://github.com/D1egs/west-edit/blob/main/LICENSE">MIT License</a>
+</div></footer>
+</body>
+</html>

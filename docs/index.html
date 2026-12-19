@@ -9,20 +9,25 @@
 <meta property="og:description" content="A fast, light photo editor with a Rust core. Free and open source." />
 <meta property="og:image" content="https://d1egs.github.io/west-edit/assets/editor.jpg" />
 <meta property="og:type" content="website" />
+<meta property="og:url" content="https://d1egs.github.io/west-edit/" />
 <meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="West Edit" />
+<meta name="twitter:description" content="A fast, light photo editor with a Rust core. Free and open source." />
+<meta name="twitter:image" content="https://d1egs.github.io/west-edit/assets/editor.jpg" />
 <meta name="theme-color" content="#000000" />
-<link rel="icon" href="assets/logo.png" />
+<link rel="icon" type="image/png" href="assets/logo.png" />
+<link rel="apple-touch-icon" href="assets/logo.png" />
 <link rel="preload" href="assets/rye.woff2" as="font" type="font/woff2" crossorigin />
 <link rel="preload" href="assets/inter.woff2" as="font" type="font/woff2" crossorigin />
-<link rel="stylesheet" href="assets/site.css?v=0.3.0f" />
-<script src="assets/site.js?v=0.3.0f" defer></script>
+<link rel="stylesheet" href="assets/site.css?v=0.3.0g" />
+<script src="assets/site.js?v=0.3.0g" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="nav"><div class="in">
   <a class="brand" href="#top"><img src="assets/logo.png" alt="" width="28" height="28" />West Edit</a>
-  <nav aria-label="Main"><a href="#try">Try it</a><a href="#tools">Tools</a><a href="#workspaces">Workspaces</a><a href="#story">Story</a><a href="#faq">FAQ</a></nav>
-  <a class="btn sm primary" data-dl href="https://github.com/D1egs/west-edit/releases/latest">Download</a>
+  <nav aria-label="Main"><a href="#try">Try it</a><a href="#tools">Tools</a><a href="#download">Download</a><a href="guide.html">Docs</a><a href="#faq">FAQ</a></nav>
+  <a class="btn sm primary" href="#download">Download</a>
 </div></header>
 
 <main id="main">
@@ -48,109 +53,65 @@
 </div></section>
 
 <section class="band" id="try" data-cur="brush"><div class="in">
-  <div class="head reveal"><h2>Edit it right here.</h2><p>This is the real engine: the same Rust code as the app, compiled to WebAssembly and running in your browser. Paint, push pixels around, try a look, then compare.</p></div>
-  <div class="ed reveal">
-    <div class="ed-bar" role="toolbar" aria-label="Editor tools">
-      <div class="seg" role="radiogroup" aria-label="Tool">
-        <button role="radio" aria-checked="false" data-tool="liquify"><svg class="ico" viewBox="0 0 24 24"><path d="M2 12c2-3 4-3 6 0s4 3 6 0 4-3 6 0"/><path d="M2 18c2-3 4-3 6 0s4 3 6 0 4-3 6 0"/><path d="M2 6c2-3 4-3 6 0s4 3 6 0 4-3 6 0"/></svg>Liquify</button>
-        <button role="radio" aria-checked="false" data-tool="twirl"><svg class="ico" viewBox="0 0 24 24"><path d="M12 12a2 2 0 1 0 2 2 4 4 0 1 0-4-4 6 6 0 1 0 6 6"/></svg>Twirl</button>
-        <button role="radio" aria-checked="true" data-tool="brush"><svg class="ico" viewBox="0 0 24 24"><path d="m9.06 11.9 8.07-8.06a2.85 2.85 0 1 1 4.03 4.03l-8.06 8.08"/><path d="M7.07 14.94c-1.66 0-3 1.35-3 3.02 0 1.33-2.5 1.52-2 2.02 1.08 1.1 2.49 2.02 4 2.02 2.2 0 4-1.8 4-4.04a3.01 3.01 0 0 0-3-3.02z"/></svg>Brush</button>
-        <button role="radio" aria-checked="false" data-tool="restore"><svg class="ico" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>Restore</button>
+  <div class="head reveal"><h2>Edit it right here.</h2><p>A small copy of the app, running the real engine: the same Rust code, compiled to WebAssembly, in your browser. Paint, push pixels, grade, filter and type, then undo it all.</p></div>
+  <div class="app reveal" id="app">
+    <div class="app-top">
+      <img src="assets/logo.png" alt="" width="18" height="18" />
+      <div class="app-menus">
+        <div class="app-menu"><button type="button" aria-haspopup="true" aria-expanded="false">Edit</button>
+          <div class="app-drop" hidden><button type="button" data-cmd="undo">Undo<kbd>Ctrl+Z</kbd></button><button type="button" data-cmd="redo">Redo<kbd>Ctrl+Y</kbd></button><button type="button" data-cmd="reset">Revert to original</button></div></div>
+        <div class="app-menu"><button type="button" aria-haspopup="true" aria-expanded="false">View</button>
+          <div class="app-drop" hidden><button type="button" data-cmd="compare">Compare with original<kbd>\</kbd></button></div></div>
       </div>
-      <div class="swatches" aria-label="Brush colour"><button style="--c:#f4e9d8" aria-label="Bone" aria-pressed="true"></button><button style="--c:#ff7a2f" aria-label="Sunset" aria-pressed="false"></button><button style="--c:#4fc3ff" aria-label="Sky" aria-pressed="false"></button></div>
-      <label class="size">Size <input type="range" min="16" max="140" value="70" aria-label="Brush size" /></label>
+      <span class="app-doc">high-country.jpg</span>
       <span class="grow"></span>
-      <button class="ghost" data-act="compare" aria-pressed="false"><svg class="ico" viewBox="0 0 24 24"><path d="M12 3v18"/><rect x="3" y="3" width="18" height="18" rx="2"/></svg>Compare</button>
-      <button class="ghost" data-act="reset"><svg class="ico" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>Reset</button>
+      <button type="button" class="app-ib" data-cmd="undo" aria-label="Undo" title="Undo (Ctrl+Z)"><svg class="ico" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>
+      <button type="button" class="app-ib" data-cmd="redo" aria-label="Redo" title="Redo (Ctrl+Y)"><svg class="ico" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg></button>
+      <button type="button" class="app-ib" data-cmd="compare" aria-pressed="false" aria-label="Compare with original" title="Compare (\)"><svg class="ico" viewBox="0 0 24 24"><path d="M12 3v18"/><rect x="3" y="3" width="18" height="18" rx="2"/></svg></button>
     </div>
-    <div class="ed-stage">
-      <canvas id="ed" width="537" height="336" aria-label="Editable photo of mountains. Drag on it to edit."></canvas>
-      <div class="split" hidden><span class="tag l">Before</span><span class="tag r">After</span><div class="knob" tabindex="0" role="slider" aria-label="Compare divider" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"></div></div>
-      <span class="ed-engine" aria-live="polite">Loading engine…</span>
-    </div>
-    <div class="looks" role="radiogroup" aria-label="Look">
-      <button role="radio" aria-checked="true" data-look="none"><i style="--f:none"></i>Original</button>
-      <button role="radio" aria-checked="false" data-look="golden"><i style="--f:sepia(.35) saturate(1.5) brightness(1.08)"></i>Golden hour</button>
-      <button role="radio" aria-checked="false" data-look="noir"><i style="--f:grayscale(1) contrast(1.35)"></i>Noir</button>
-      <button role="radio" aria-checked="false" data-look="dust"><i style="--f:sepia(.6) contrast(.9) brightness(1.05)"></i>Dust</button>
-      <button role="radio" aria-checked="false" data-look="frost"><i style="--f:hue-rotate(-12deg) saturate(.7) brightness(1.1)"></i>Frost</button>
-      <button role="radio" aria-checked="false" data-look="soft"><i style="--f:blur(1px) brightness(1.05)"></i>Soft focus</button>
-    </div>
-  </div>
-</div></section>
-
-<section class="band" id="tools" data-cur="grab"><div class="in">
-  <div class="head reveal"><span class="soon">Ten tools</span><h2>Pick them up.</h2><p>Grab a card by its text and throw it. Cards keep their momentum, bounce off each other and the edges, then find their way home. The picture on each card is a small working version of its tool: rub, draw, drag and slide on it.</p></div>
-  <div class="table reveal">
-    <article class="card wide" data-fx="liquify" style="--tilt:-1deg"><div class="pad" aria-hidden="true"></div><div class="body"><h3><span class="ti"><svg class="ico" viewBox="0 0 24 24"><path d="M2 6c.6.5 1.2 1 2.5 1C7 7 7 5 9.5 5c2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/><path d="M2 12c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/><path d="M2 18c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/></svg></span>Liquify</h3><p>Push, pull, pinch, twirl and expand. Restore is lossless, because the warp never touches the original pixels. The picture above is warped by the real Rust engine.</p></div></article>
-    <article class="card" data-fx="face" style="--tilt:1deg"><div class="pad" aria-hidden="true"></div><div class="body"><h3><span class="ti"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" x2="9.01" y1="9" y2="9"/><line x1="15" x2="15.01" y1="9" y2="9"/></svg></span>Face reshape</h3><p>A 21-point face mesh, plus a side-profile mode for chin, jaw and forward growth. You place the points; nothing is guessed.</p></div></article>
-    <article class="card" data-fx="heal" style="--tilt:-.5deg"><div class="pad" aria-hidden="true"></div><div class="body"><h3><span class="ti"><svg class="ico" viewBox="0 0 24 24"><path d="M18 6v12"/><path d="M6 6v12"/><rect x="2" y="6" width="20" height="12" rx="2"/></svg></span>Healing and clone</h3><p>Remove spots and stray objects. Clone aligned or fixed, plus smudge, dodge, burn and sponge.</p></div></article>
-    <article class="card" data-fx="layers" style="--tilt:1.5deg"><div class="pad" aria-hidden="true"></div><div class="body"><h3><span class="ti"><svg class="ico" viewBox="0 0 24 24"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></svg></span>Layers</h3><p>Blend modes, opacity, merge and reorder, with undo history that keeps an eye on memory.</p></div></article>
-    <article class="card" data-fx="select" style="--tilt:-1deg"><div class="pad sel" aria-hidden="true"></div><div class="body"><h3><span class="ti"><svg class="ico" viewBox="0 0 24 24"><path d="M5 3a2 2 0 0 0-2 2"/><path d="M19 3a2 2 0 0 1 2 2"/><path d="M21 19a2 2 0 0 1-2 2"/><path d="M5 21a2 2 0 0 1-2-2"/><path d="M9 3h1"/><path d="M9 21h1"/><path d="M14 3h1"/><path d="M14 21h1"/><path d="M3 9v1"/><path d="M21 9v1"/><path d="M3 14v1"/><path d="M21 14v1"/></svg></span>Selections</h3><p>Marquee, lasso, magnetic lasso, magic wand and quick selection. Every tool respects them.</p></div></article>
-    <article class="card wide" data-fx="filters" style="--tilt:.5deg"><div class="pad"></div><div class="body"><h3><span class="ti"><svg class="ico" viewBox="0 0 24 24"><circle cx="9" cy="9" r="6"/><circle cx="15" cy="15" r="6"/></svg></span>Filters</h3><p>18 filters in six groups: blur, artistic, distort, colour, light and noise. All of them run in Rust. Pick a group above, click again for the next filter, and slide across to compare.</p></div></article>
-    <article class="card" data-fx="text" style="--tilt:-1.5deg"><div class="pad" aria-hidden="true"></div><div class="body"><h3><span class="ti"><svg class="ico" viewBox="0 0 24 24"><path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/></svg></span>Text</h3><p>Type on its own layer with any font, weight, tracking, leading, stroke and shadow. It stays editable.</p></div></article>
-    <article class="card" data-fx="ai" style="--tilt:1deg"><div class="pad" aria-hidden="true"></div><div class="body"><h3><span class="ti"><svg class="ico" viewBox="0 0 24 24"><path d="M22 17a2 2 0 0 1-2 2H6.83a2 2 0 0 0-1.41.59l-2.2 2.2A.71.71 0 0 1 2 21.29V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/></svg></span>Assistant</h3><p>Optional. Connect OpenRouter or any OpenAI-compatible server, such as Ollama or LM Studio. Ask in plain words: it finds photos, draws vector art and edits layers.</p></div></article>
-    <article class="card" data-fx="gif" style="--tilt:-.5deg"><div class="pad" aria-hidden="true"></div><div class="body"><h3><span class="ti"><svg class="ico" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M7 4v16"/><path d="M17 4v16"/></svg></span>GIF</h3><p>Build a loop frame by frame, drop the ones you don't want, set the speed, and export an animated GIF encoded in Rust.</p></div></article>
-    <article class="card" data-fx="video" style="--tilt:1.5deg"><div class="pad" aria-hidden="true"></div><div class="body"><h3><span class="ti"><svg class="ico" viewBox="0 0 24 24"><path d="m16 13 5.2 3.5a.5.5 0 0 0 .8-.4V7.9a.5.5 0 0 0-.8-.4L16 11"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg></span>Video</h3><p>Cut clips on a timeline with titles and audio, then export MP4 or WebM.</p></div></article>
-  </div>
-  <p class="table-note reveal">Drag a card by its text with a mouse, finger or pen, or play with its picture. With reduced motion on, the cards stay put.</p>
-</div></section>
-
-<section class="band" id="workspaces" data-cur="layers"><div class="in">
-  <div class="head reveal"><span class="soon">New in v0.3.0</span><h2>Stills, loops and cuts.</h2><p>Three workspaces in one small app. Switch between them, scrub the timeline, build a loop from frames.</p></div>
-  <div class="ws reveal">
-    <div class="ws-tabs" role="tablist" aria-label="Workspace">
-      <button role="tab" id="t-img" aria-selected="true" aria-controls="p-img">Image</button>
-      <button role="tab" id="t-gif" aria-selected="false" aria-controls="p-gif" tabindex="-1">GIF</button>
-      <button role="tab" id="t-vid" aria-selected="false" aria-controls="p-vid" tabindex="-1">Video</button>
-      <span class="ws-ink" aria-hidden="true"></span>
-    </div>
-    <div class="ws-panel" role="tabpanel" id="p-img" aria-labelledby="t-img">
-      <div class="ws-view"><canvas id="ws-img" width="640" height="400" aria-label="Layered image preview"></canvas></div>
-      <aside class="ws-side"><h3>Layers</h3><ul class="layers">
-        <li><button aria-pressed="true" data-layer="title">Title text</button></li>
-        <li><button aria-pressed="true" data-layer="grade">Warm grade</button></li>
-        <li><button aria-pressed="true" data-layer="vignette">Vignette</button></li>
-        <li><button aria-pressed="true" data-layer="photo" disabled>Photo</button></li>
-      </ul><p class="small">Turn layers on and off. Order and blend modes work the same in every workspace.</p></aside>
-    </div>
-    <div class="ws-panel" role="tabpanel" id="p-gif" aria-labelledby="t-gif" hidden>
-      <div class="ws-view"><canvas id="ws-gif" width="640" height="400" aria-label="Looping GIF preview"></canvas><span class="ws-badge" id="gif-badge">12 frames · 12 fps</span></div>
-      <aside class="ws-side"><h3>Frames</h3><div class="frames" id="frames" aria-label="Frames: click one to drop it from the loop"></div>
-        <label class="size">Speed <input type="range" id="gif-fps" min="4" max="24" value="12" aria-label="Frames per second" /></label>
-        <p class="small">Click a frame to drop it from the loop. Every frame is a full layered image.</p></aside>
-    </div>
-    <div class="ws-panel" role="tabpanel" id="p-vid" aria-labelledby="t-vid" hidden>
-      <div class="ws-view"><canvas id="ws-vid" width="640" height="400" aria-label="Video preview"></canvas><span class="ws-badge" id="vid-time">00:00.0</span></div>
-      <div class="tl" id="tl" aria-label="Timeline. Drag to scrub." role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="8" aria-valuenow="0">
-        <div class="trk"><span class="lab">V1</span><div class="clip a" style="left:0;width:56%">Peaks</div><div class="clip b" style="left:44%;width:56%">Studio</div></div>
-        <div class="trk"><span class="lab">T1</span><div class="clip t" style="left:8%;width:32%">Title</div><div class="clip t" style="left:62%;width:30%">Credits</div></div>
-        <div class="trk"><span class="lab">A1</span><div class="wave" id="wave"></div></div>
-        <div class="ph" id="ph"><i></i></div>
+    <div class="app-body">
+      <div class="app-tools" role="radiogroup" aria-label="Tools">
+        <button type="button" role="radio" aria-checked="true" data-tool="brush" title="Brush (B)"><svg class="ico" viewBox="0 0 24 24"><path d="m9.06 11.9 8.07-8.06a2.85 2.85 0 1 1 4.03 4.03l-8.06 8.08"/><path d="M7.07 14.94c-1.66 0-3 1.35-3 3.02 0 1.33-2.5 1.52-2 2.02 1.08 1.1 2.49 2.02 4 2.02 2.2 0 4-1.8 4-4.04a3.01 3.01 0 0 0-3-3.02z"/></svg><span>Brush</span></button>
+        <button type="button" role="radio" aria-checked="false" data-tool="eraser" title="Eraser (E)"><svg class="ico" viewBox="0 0 24 24"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/></svg><span>Eraser</span></button>
+        <i class="sep"></i>
+        <button type="button" role="radio" aria-checked="false" data-tool="liquify" title="Liquify (Y)"><svg class="ico" viewBox="0 0 24 24"><path d="M2 6c.6.5 1.2 1 2.5 1C7 7 7 5 9.5 5c2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/><path d="M2 12c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/><path d="M2 18c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/></svg><span>Liquify</span></button>
+        <button type="button" role="radio" aria-checked="false" data-tool="twirl" title="Twirl"><svg class="ico" viewBox="0 0 24 24"><path d="M12 12a2 2 0 1 0 2 2 4 4 0 1 0-4-4 6 6 0 1 0 6 6"/></svg><span>Twirl</span></button>
+        <i class="sep"></i>
+        <button type="button" role="radio" aria-checked="false" data-tool="adjust" title="Adjustments (A)"><svg class="ico" viewBox="0 0 24 24"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/></svg><span>Adjust</span></button>
+        <button type="button" role="radio" aria-checked="false" data-tool="filters" title="Filters"><svg class="ico" viewBox="0 0 24 24"><circle cx="9" cy="9" r="6"/><circle cx="15" cy="15" r="6"/></svg><span>Filters</span></button>
+        <button type="button" role="radio" aria-checked="false" data-tool="text" title="Text (T)"><svg class="ico" viewBox="0 0 24 24"><path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/></svg><span>Text</span></button>
       </div>
-      <div class="tl-ctrl"><button class="ghost" id="vid-play" aria-pressed="false">Play</button><span class="small">Drag on the timeline to scrub. The clips cross-fade where they overlap.</span></div>
+      <div class="app-canvas">
+        <div class="ed-stage">
+          <canvas id="ed" width="537" height="336" aria-label="Editable photo of mountains. Drag on it to edit."></canvas>
+          <div class="ed-texts"></div>
+          <div class="split" hidden><span class="tag l">Before</span><span class="tag r">After</span><div class="knob" tabindex="0" role="slider" aria-label="Compare divider" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"></div></div>
+        </div>
+      </div>
+      <aside class="app-side">
+        <section class="app-opts" aria-live="polite"></section>
+        <section><h4>Layers</h4><ul class="app-layers"></ul></section>
+      </aside>
     </div>
+    <div class="app-status"><span>537 × 336 px</span><span class="st-xy"></span><span class="st-layers"></span><span class="st-msg"></span><span class="grow"></span><span class="st-eng">Loading engine…</span></div>
   </div>
 </div></section>
-
-<section class="story" id="story" data-cur="scroll" aria-label="From photo to export, step by step">
-  <div class="story-pin">
-    <div class="story-copy">
-      <span class="soon">One photo, five steps</span>
-      <ol class="steps">
-        <li data-i="0"><b>Select</b><span>Quick selection finds the peak.</span></li>
-        <li data-i="1"><b>Reshape</b><span>Liquify lifts it, only inside the selection.</span></li>
-        <li data-i="2"><b>Filter</b><span>A warm, dusty grade, run in Rust.</span></li>
-        <li data-i="3"><b>Text</b><span>Type sits on its own layer.</span></li>
-        <li data-i="4"><b>Export</b><span>PNG, JPG or WebP. Done.</span></li>
-      </ol>
-      <div class="story-bar"><i></i></div>
-    </div>
-    <div class="story-stage"><canvas id="story-cv" width="1074" height="672" aria-hidden="true"></canvas>
-      <div class="file" aria-hidden="true"><b>high-country.png</b><span>2148 × 1344 · 2.4 MB</span><i></i></div>
-    </div>
+<section class="band" id="tools" data-cur="grab"><div class="in">
+  <div class="head reveal"><span class="soon">Ten tools</span><h2>Pick them up.</h2><p>Every picture below is a working version of the tool, most of them run by the same Rust engine as the app. Paint, drag and slide on them. Grab a card by its text and it swings from your hand, then springs home.</p></div>
+  <div class="table reveal">
+    <article class="card" data-fx="liquify" style="--tilt:-1deg"><div class="pad"></div><div class="body"><h3><span class="ti"><svg class="ico" viewBox="0 0 24 24"><path d="M2 6c.6.5 1.2 1 2.5 1C7 7 7 5 9.5 5c2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/><path d="M2 12c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/><path d="M2 18c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/></svg></span>Liquify</h3><p>Push, pull, pinch, twirl and expand. Restore is lossless, because the warp never touches the original pixels. The picture above is warped by the real Rust engine as you move.</p></div></article>
+    <article class="card" data-fx="face" style="--tilt:1deg"><div class="pad"></div><div class="body"><h3><span class="ti"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" x2="9.01" y1="9" y2="9"/><line x1="15" x2="15.01" y1="9" y2="9"/></svg></span>Face reshape</h3><p>A 21-point face mesh, plus a side-profile mode for chin, jaw and forward growth. You place the points; nothing is guessed. Drag a point above: the engine bends the picture with the same moving-least-squares warp.</p></div></article>
+    <article class="card" data-fx="heal" style="--tilt:-.5deg"><div class="pad"></div><div class="body"><h3><span class="ti"><svg class="ico" viewBox="0 0 24 24"><path d="M18 6v12"/><path d="M6 6v12"/><rect x="2" y="6" width="20" height="12" rx="2"/></svg></span>Healing and clone</h3><p>Remove spots and stray objects. Clone aligned or fixed, plus smudge, dodge, burn and sponge. Above, a clone brush copies nearby pixels over the dust.</p></div></article>
+    <article class="card" data-fx="layers" style="--tilt:1.5deg"><div class="pad"></div><div class="body"><h3><span class="ti"><svg class="ico" viewBox="0 0 24 24"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></svg></span>Layers</h3><p>Blend modes, opacity, merge and reorder, with undo history that keeps an eye on memory. Above, the photo split into sky, mountains and a title.</p></div></article>
+    <article class="card" data-fx="select" style="--tilt:-1deg"><div class="pad"></div><div class="body"><h3><span class="ti"><svg class="ico" viewBox="0 0 24 24"><path d="M5 3a2 2 0 0 0-2 2"/><path d="M19 3a2 2 0 0 1 2 2"/><path d="M21 19a2 2 0 0 1-2 2"/><path d="M5 21a2 2 0 0 1-2-2"/><path d="M9 3h1"/><path d="M9 21h1"/><path d="M14 3h1"/><path d="M14 21h1"/><path d="M3 9v1"/><path d="M21 9v1"/><path d="M3 14v1"/><path d="M21 14v1"/></svg></span>Selections</h3><p>Marquee, lasso, magnetic lasso, magic wand and quick selection. Every tool respects them. Draw a loop above: the engine builds the mask, feathers it, and only the inside keeps its colour.</p></div></article>
+    <article class="card" data-fx="filters" style="--tilt:.5deg"><div class="pad"></div><div class="body"><h3><span class="ti"><svg class="ico" viewBox="0 0 24 24"><circle cx="9" cy="9" r="6"/><circle cx="15" cy="15" r="6"/></svg></span>Filters</h3><p>18 filters in six groups: blur, artistic, distort, colour, light and noise. All of them run in Rust. Pick a group above, click it again for the next filter, and slide across to compare.</p></div></article>
+    <article class="card" data-fx="text" style="--tilt:-1.5deg"><div class="pad"></div><div class="body"><h3><span class="ti"><svg class="ico" viewBox="0 0 24 24"><path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/></svg></span>Text</h3><p>Type on its own layer with any font, weight, tracking, leading, stroke and shadow. It stays editable. Above: drag the title, stretch it by its corner, or click it and type.</p></div></article>
+    <article class="card" data-fx="ai" style="--tilt:1deg"><div class="pad"></div><div class="body"><h3><span class="ti"><svg class="ico" viewBox="0 0 24 24"><path d="M22 17a2 2 0 0 1-2 2H6.83a2 2 0 0 0-1.41.59l-2.2 2.2A.71.71 0 0 1 2 21.29V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/></svg></span>Assistant</h3><p>Optional. Connect OpenRouter or any OpenAI-compatible server, such as Ollama or LM Studio. Ask in plain words: it finds photos, draws vector art, adjusts colour and edits layers. The demo above is scripted; the grades and drawing are real.</p></div></article>
+    <article class="card" data-fx="gif" style="--tilt:-.5deg"><div class="pad"></div><div class="body"><h3><span class="ti"><svg class="ico" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M7 4v16"/><path d="M17 4v16"/></svg></span>GIF</h3><p>Build a loop frame by frame, drop the ones you don't want, set the speed, and export an animated GIF encoded in Rust. Scrub the sunset above.</p></div></article>
+    <article class="card" data-fx="video" style="--tilt:1.5deg"><div class="pad"></div><div class="body"><h3><span class="ti"><svg class="ico" viewBox="0 0 24 24"><path d="m16 13 5.2 3.5a.5.5 0 0 0 .8-.4V7.9a.5.5 0 0 0-.8-.4L16 11"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg></span>Video</h3><p>Cut clips on a timeline with titles and audio, then export MP4 or WebM. Scrub across the preview: the two clips cross-fade where they overlap.</p></div></article>
   </div>
-</section>
+  <p class="table-note reveal">Drag a card by its text with a mouse, finger or pen, or play with its picture. Cards never collide; they always return to their place. With reduced motion on, they stay put.</p>
+</div></section>
 
 <section class="band" id="lens" data-cur="lens"><div class="in lens-wrap">
   <div class="reveal"><div class="head" style="margin-bottom:24px"><h2>Look through a filter.</h2><p>Drag the lens across the photo. Each look is a stack of real adjustments you can open and change.</p></div>
@@ -200,16 +161,22 @@
   </div>
 </div></section>
 
-<section class="band final"><div class="in reveal">
+<section class="band final" id="download"><div class="in reveal">
   <img src="assets/logo.png" alt="" width="56" height="56" />
-  <h2>Go make something.</h2><p>Free, tiny, and quick to start.</p>
-  <div class="cta"><a class="btn primary" data-dl href="https://github.com/D1egs/west-edit/releases/latest"><span data-dltext>Download</span></a><a class="btn" href="https://github.com/D1egs/west-edit/releases">All releases</a></div>
+  <h2>Go make something.</h2><p>Free, tiny, and quick to start. <span data-ver>v0.3.0</span> for Windows, macOS and Linux.</p>
+  <div class="cta"><a class="btn primary" data-dl href="https://github.com/D1egs/west-edit/releases/latest"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg><span data-dltext>Download</span></a><a class="btn" href="https://github.com/D1egs/west-edit/releases">All releases</a></div>
+  <p class="dl-note" data-dlnote></p>
+  <div class="dl-grid">
+    <div data-os="win"><h3>Windows 10 / 11</h3><a href="https://github.com/D1egs/west-edit/releases/download/v0.3.0/West.Edit_0.3.0_x64-setup.exe">Installer (.exe)</a><a href="https://github.com/D1egs/west-edit/releases/download/v0.3.0/West.Edit_0.3.0_x64_en-US.msi">MSI package</a><p>Not code-signed yet: choose More info, then Run anyway.</p></div>
+    <div data-os="mac"><h3>macOS 11+ (Apple silicon)</h3><a href="https://github.com/D1egs/west-edit/releases/download/v0.3.0/West.Edit_0.3.0_aarch64.dmg">Disk image (.dmg)</a><p>Not notarized yet: right-click the app and choose Open the first time, or run <code>xattr -cr "/Applications/West Edit.app"</code>.</p></div>
+    <div data-os="linux"><h3>Linux</h3><a href="https://github.com/D1egs/west-edit/releases/download/v0.3.0/West.Edit_0.3.0_amd64.AppImage">AppImage</a><a href="https://github.com/D1egs/west-edit/releases/download/v0.3.0/West.Edit_0.3.0_amd64.deb">Debian / Ubuntu (.deb)</a><a href="https://github.com/D1egs/west-edit/releases/download/v0.3.0/West.Edit-0.3.0-1.x86_64.rpm">Fedora (.rpm)</a><p>Needs WebKitGTK 4.1.</p></div>
+  </div>
 </div></section>
 </main>
 
 <footer><div class="in">
-  <a class="brand" href="#top"><img src="assets/logo.png" alt="" width="22" height="22" />West Edit</a>
-  <a href="https://github.com/D1egs/west-edit">GitHub</a><a href="https://github.com/D1egs/west-edit/blob/main/CHANGELOG.md">Changelog</a><a href="https://github.com/D1egs/west-edit/blob/main/SECURITY.md">Security</a><span>MIT License</span>
+  <a class="brand" href="index.html#top"><img src="assets/logo.png" alt="" width="22" height="22" />West Edit</a>
+  <a href="guide.html">Docs</a><a href="changelog.html">Changelog</a><a href="https://github.com/D1egs/west-edit/releases">Releases</a><a href="https://github.com/D1egs/west-edit">GitHub</a><a href="https://github.com/D1egs/west-edit/blob/main/LICENSE">MIT License</a>
 </div></footer>
 <div class="toast" role="status" aria-live="polite"></div>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="warp" x="-10%" y="-10%" width="120%" height="120%"><feTurbulence type="fractalNoise" baseFrequency="0.012 0.03" numOctaves="2" seed="4"/><feDisplacementMap in="SourceGraphic" scale="0" xChannelSelector="R" yChannelSelector="G"/></filter></svg>

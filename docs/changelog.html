@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Changelog · West Edit</title>
+<meta name="description" content="Every West Edit release and what changed in it." />
+<meta property="og:title" content="West Edit changelog" />
+<meta property="og:description" content="Every West Edit release and what changed in it." />
+<meta property="og:image" content="https://d1egs.github.io/west-edit/assets/editor.jpg" />
+<meta property="og:type" content="article" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="theme-color" content="#000000" />
+<link rel="icon" type="image/png" href="assets/logo.png" />
+<link rel="preload" href="assets/rye.woff2" as="font" type="font/woff2" crossorigin />
+<link rel="stylesheet" href="assets/site.css?v=0.3.0g" />
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="nav scrolled"><div class="in">
+  <a class="brand" href="index.html"><img src="assets/logo.png" alt="" width="28" height="28" />West Edit</a>
+  <nav aria-label="Main"><a href="index.html#try">Try it</a><a href="index.html#tools">Tools</a><a href="index.html#download">Download</a><a href="guide.html">Docs</a><a href="changelog.html" aria-current="page">Changelog</a></nav>
+  <a class="btn sm primary" href="index.html#download">Download</a>
+</div></header>
+
+<main id="main" class="doc">
+  <nav class="toc" aria-label="Releases"><b>Releases</b>
+<a href="#v0-3-0">0.3.0</a>
+<a href="#v0-2-0">0.2.0</a>
+<a href="#v0-1-0">0.1.0</a>
+<a href="https://github.com/D1egs/west-edit/releases">All downloads</a></nav>
+  <article class="prose rel">
+<h1>Changelog</h1>
+<p>All notable changes are listed here. The format follows <a href="https://keepachangelog.com/en/1.1.0/">Keep a Changelog</a>.</p>
+<h2 id="v0-3-0">0.3.0 <small>2026-12-18</small></h2>
+<h3>Added</h3>
+<ul>
+<li>Three workspaces from Home: Image, GIF and Video.</li>
+<li>Video editor: media bin, multi-track timeline (trim, split, ripple delete, snapping, zoom), keyframes, speed, transitions, animated titles, audio with waveforms and fades, a sounds library (Openverse audio), and MP4 export (H.264 + AAC through WebCodecs; WebM where WebCodecs is missing).</li>
+<li>GIF workspace and animated GIF export, encoded in Rust (per-frame palettes, size and frame-rate choices).</li>
+<li>Select objects by clicking them: an outline with scale and rotate handles, and a right-click menu (arrange, transform, blend, opacity, filters, copy and paste, export object, ask the assistant).</li>
+<li>Filter gallery (<code>Ctrl+Shift+F</code>) with 18 filters in Rust: motion blur, emboss, edges, posterize, threshold, pixelate, oil paint, halftone, glow, chromatic aberration, wave, ripple, twirl, pinch, noise, invert, solarize and sepia, with a live, drag-to-compare preview.</li>
+<li>Text tool: editable text layers with font, weight, italic, alignment, letter spacing, line height, outline and shadow. Text stays editable when moved or scaled.</li>
+<li>Picture library: search Openverse and Wikimedia Commons, then click or drag a picture onto the canvas; the layer keeps the creator and licence.</li>
+<li>Face sculpting rebuilt on a moving-least-squares warp: a 21-point front mesh with mirroring, a side-profile mode (midface, chin projection and height, jaw definition and angle, neck-jaw line, lips, nose, forehead) with presets such as Forward growth, Sculpt mode for dragging features directly, and hold-to-compare.</li>
+<li>Assistant providers: OpenRouter or any OpenAI-compatible endpoint (Ollama, LM Studio, OpenAI, Groq…), with presets.</li>
+<li>Motion: undo and redo rewind, deleted objects crumple away, new layers drop in, exports fly off, tool icons pop. All of it respects Reduce motion.</li>
+</ul>
+<h3>Changed</h3>
+<ul>
+<li>Every dropdown uses West Edit's own menu instead of the system picker; blend modes preview on hover.</li>
+<li>Website: the feature cards can be picked up and thrown again, each with its own effect, plus a live editor, workspace switcher and filter lens.</li>
+</ul>
+<h3>Fixed</h3>
+<ul>
+<li>Apple silicon builds are signed ad hoc, so macOS no longer reports the app as damaged.</li>
+</ul>
+<h2 id="v0-2-0">0.2.0 <small>2026-12-18</small></h2>
+<h3>Added</h3>
+<ul>
+<li>Assistant panel (<code>Ctrl+K</code>) using your own OpenRouter key: chat, image search (Openverse, editable licences), SVG drawing, text, adjustments, layer edits, image generation and optional web search. Auto picks the best model with vision and tool use.</li>
+<li>macOS (Apple silicon and Intel) and Linux (deb, rpm, AppImage) builds.</li>
+<li>Pen pressure for brush, eraser and clone stamp (size, opacity or both).</li>
+<li>Rebindable keyboard shortcuts; macOS shows ⌘ ⌥ ⇧.</li>
+<li>Launch screen with real progress, drop-zone frame, images that glide into place when dropped, and softer panel, card and button motion. All of it respects Reduce motion.</li>
+</ul>
+<h2 id="v0-1-0">0.1.0 <small>2026-12-18</small></h2>
+<p>First public release.</p>
+<h3>Added</h3>
+<ul>
+<li>Rust image engine (native and WebAssembly): adjustments, curves, levels, gradient map, skin smoothing, liquify, face reshape, selections.</li>
+<li>Workspace with projects, folders, search, tabs, autosave and recovery.</li>
+<li>Retouching: liquify, Face Reshape (12 controls), healing, clone, smudge, blur, sharpen, dodge, burn, sponge.</li>
+<li>Brush and eraser with flow, spacing and presets, including saved presets.</li>
+<li>Selection tools: marquees, lassos (freehand, polygonal, magnetic), magic wand, quick selection, selection brush, refine.</li>
+<li>Layers with blend modes; rulers, guides, grid and snapping; crop, resize, rotate, flip.</li>
+<li>Export to PNG, JPG and WebP; <code>.wedit</code> project files (earlier <code>.ilab</code> files still open).</li>
+<li>Settings: themes, accent colours, interface scale, canvas backdrop, reduce motion, undo depth, autosave delay.</li>
+<li>Windows installer (NSIS and MSI).</li>
+</ul>
+  </article>
+</main>
+
+<footer><div class="in">
+  <a class="brand" href="index.html"><img src="assets/logo.png" alt="" width="22" height="22" />West Edit</a>
+  <a href="guide.html">Docs</a><a href="changelog.html">Changelog</a><a href="https://github.com/D1egs/west-edit/releases">Releases</a><a href="https://github.com/D1egs/west-edit">GitHub</a><a href="https://github.com/D1egs/west-edit/blob/main/LICENSE">MIT License</a>
+</div></footer>
+</body>
+</html>

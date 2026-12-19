@@ -141,13 +141,27 @@ const engine = (async () => {
   const ex = instance.exports, mem = () => new Uint8Array(ex.memory.buffer);
   const put = (d, n) => { const p = ex.alloc(n); if (d) mem().set(d, p); return p; };
   return {
-    adjust(px, w, h, a) {
+    adjust(px, w, h, a, mask) {
       const vals = [a.exposure || 0, a.brightness || 0, a.contrast || 0, a.saturation || 0, a.vibrance || 0, a.hue || 0, a.temperature || 0, a.tint || 0, a.vignette || 0, a.grain || 0, 0, 255, 1];
       const ap = ex.alloc(52); new Float32Array(ex.memory.buffer, ap, 13).set(vals);
-      const pp = put(px, px.length);
-      ex.adjust(pp, w, h, ap, 0, 0);
-      px.set(mem().subarray(pp, pp + px.length)); ex.dealloc(pp, px.length); ex.dealloc(ap, 52);
+      const pp = put(px, px.length), mp = mask ? put(mask, mask.length) : 0;
+      ex.adjust(pp, w, h, ap, 0, mp);
+      px.set(mem().subarray(pp, pp + px.length)); ex.dealloc(pp, px.length); ex.dealloc(ap, 52); if (mp) ex.dealloc(mp, mask.length);
     },
+    // moving-least-squares warp; pts = n × (px, py, qx, qy)
+    mls(src, w, h) {
+      const n = w * h * 4, sp = put(src, n), dp = ex.alloc(n), pp = ex.alloc(128 * 16);
+      return {
+        run(pts, reach) { const k = Math.min(128, pts.length / 4); new Float32Array(ex.memory.buffer, pp, k * 4).set(pts.subarray(0, k * 4)); ex.mls_warp(sp, dp, w, h, pp, k, reach); return new Uint8ClampedArray(ex.memory.buffer.slice(dp, dp + n)); },
+        dispose() { ex.dealloc(sp, n); ex.dealloc(dp, n); ex.dealloc(pp, 128 * 16); },
+      };
+    },
+    polygon(flat, w, h) {
+      const k = flat.length / 2, pp = ex.alloc(k * 8); new Float32Array(ex.memory.buffer, pp, k * 2).set(flat);
+      const op = ex.alloc(w * h); ex.sel_polygon(pp, k, w, h, 1, op);
+      const m = new Uint8Array(ex.memory.buffer.slice(op, op + w * h)); ex.dealloc(pp, k * 8); ex.dealloc(op, w * h); return m;
+    },
+    feather(m, w, h, r) { const p = put(m, m.length); ex.sel_feather(p, w, h, r); m.set(mem().subarray(p, p + m.length)); ex.dealloc(p, m.length); },
     gaussian(px, w, h, sigma) { const pp = put(px, px.length); ex.gaussian(pp, w, h, sigma, 0); px.set(mem().subarray(pp, pp + px.length)); ex.dealloc(pp, px.length); },
     fx(px, w, h, kind, a, b, c) { const pp = put(px, px.length); ex.fx(pp, w, h, kind, a, b, c, 0); px.set(mem().subarray(pp, pp + px.length)); ex.dealloc(pp, px.length); },
     liquify(src, w, h) {
@@ -170,641 +184,713 @@ const mk = (tag, cls, html) => { const e = document.createElement(tag); if (cls)
 const local = (e, el) => { const r = el.getBoundingClientRect(); return [clamp((e.clientX - r.left) / r.width, 0, 1), clamp((e.clientY - r.top) / r.height, 0, 1)]; };
 const hovering = (e) => e.pointerType === 'mouse' || e.buttons;
 
-/* Tool cards: a small physics table. Grab a card by its text and throw it: it keeps
-   its momentum, bounces off the edges and the other cards, then springs home. While
-   it hangs from your pointer it swings like the app's drag preview. With a mouse,
-   cards lean toward the cursor and catch the light. The picture on each card is a
-   toy version of its tool, and it reacts to being thrown too. */
+/* Tool cards. Each card holds a big photo pad with a working version of its tool,
+   most of them run by the Rust engine. Grab a card by its text and it swings from
+   your pointer, then springs straight home when you let go. Cards never collide. */
+const PW = 640, PH = 400;
+const scene = photoP.then((img) => {
+  const c = mk('canvas'); c.width = PW; c.height = PH;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  coverDraw(g, img, PW, PH);
+  const base = g.getImageData(0, 0, PW, PH), d = base.data;
+  const lum = (i) => d[i] * 0.3 + d[i + 1] * 0.55 + d[i + 2] * 0.15;
+  // the first ridge line under the sky, per column (the sun counts as sky)
+  const raw = new Float32Array(PW);
+  for (let x = 0; x < PW; x++) {
+    let r = PH * 0.7;
+    for (let y = Math.floor(PH * 0.3); y < PH - 2; y++) {
+      const a = (y * PW + x) * 4, b = ((y + 2) * PW + x) * 4;
+      if (Math.abs(d[a] - d[b]) + Math.abs(d[a + 1] - d[b + 1]) + Math.abs(d[a + 2] - d[b + 2]) > 45 && lum(b) < 150) { r = y + 1.5; break; }
+    }
+    raw[x] = r;
+  }
+  const ridge = new Float32Array(PW);
+  for (let x = 0; x < PW; x++) { const w = []; for (let k = -3; k <= 3; k++) w.push(raw[clamp(x + k, 0, PW - 1)]); ridge[x] = w.sort((a, b) => a - b)[3]; }
+  const sky = new Uint8Array(PW * PH);
+  for (let y = 0; y < PH; y++) for (let x = 0; x < PW; x++) sky[y * PW + x] = clamp(ridge[x] - y, 0, 1) * 255;
+  const skyC = mk('canvas'); skyC.width = PW; skyC.height = PH;
+  const sd = new ImageData(PW, PH); for (let i = 0; i < sky.length; i++) { sd.data[i * 4] = sd.data[i * 4 + 1] = sd.data[i * 4 + 2] = 255; sd.data[i * 4 + 3] = sky[i]; }
+  skyC.getContext('2d').putImageData(sd, 0, 0);
+  // where the sun is, and the sky without it
+  let sx = 0, sy = 0, sn = 0;
+  for (let y = 0; y < PH; y++) for (let x = 0; x < PW; x++) { const i = y * PW + x; if (sky[i] > 200 && lum(i * 4) > 225) { sx += x; sy += y; sn++; } }
+  const sun = sn ? { x: sx / sn, y: sy / sn } : { x: PW * 0.68, y: PH * 0.5 };
+  const clean = new ImageData(new Uint8ClampedArray(d), PW, PH);
+  for (let y = 0; y < PH; y++) for (let x = 0; x < PW; x++) {
+    const i = y * PW + x; if (!sky[i]) continue;
+    const w = clamp(1 - (Math.hypot(x - sun.x, y - sun.y) - 40) / 170, 0, 1) * sky[i] / 255; if (!w) continue;
+    const ref = (y * PW + 14) * 4, o = i * 4;
+    for (let c2 = 0; c2 < 3; c2++) clean.data[o + c2] = d[o + c2] + (d[ref + c2] - d[o + c2]) * w;
+  }
+  return { base, ridge, sky, skyC, sun, clean };
+});
+
 (() => {
   const table = document.querySelector('#tools .table'); if (!table) return;
-  const warpMap = document.querySelector('#warp feDisplacementMap');
   const bodies = [];
-  let raf = 0, shown = false, W = 0, H = 0;
+  let raf = 0, shown = false;
   const kick = () => { if (!raf && shown) raf = requestAnimationFrame(loop); };
 
-  /* ---------- per-tool toys ---------- */
+  /* ---------- shared bits for the pads ---------- */
+  const stage = (pad, w = PW, h = PH) => { const cv = mk('canvas'); cv.width = w; cv.height = h; cv.setAttribute('aria-hidden', 'true'); pad.prepend(cv); return [cv, cv.getContext('2d', { willReadFrequently: true })]; };
+  const label = (pad, text) => { const l = mk('span', 'pl'); l.textContent = text; pad.append(l); return l; };
+  const button = (pad, text, fn) => { const b = mk('button', pad.classList.contains('chips') ? '' : 'pbtn'); b.type = 'button'; b.textContent = text; b.addEventListener('click', (e) => { e.stopPropagation(); fn(b); }); pad.append(b); return b; };
+  const at = (e, cv) => { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * cv.width, y: (e.clientY - r.top) / r.height * cv.height, k: cv.width / r.width }; };
+  // press-and-drag on a pad, with pointer capture; hover for a mouse with no button down
+  const drag = (el, cv, h) => {
+    let on = false;
+    el.addEventListener('pointerdown', (e) => { if (e.button || e.target.closest('button,[contenteditable]')) return; el.setPointerCapture(e.pointerId); on = true; e.preventDefault(); h.down?.(at(e, cv), e); });
+    el.addEventListener('pointermove', (e) => { const p = at(e, cv); if (on) h.move?.(p, e); else if (e.pointerType === 'mouse') h.hover?.(p, e); });
+    const end = (e) => { if (!on) return; on = false; h.up?.(e); };
+    el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end); el.addEventListener('lostpointercapture', end);
+    el.addEventListener('pointerleave', () => { if (!on) h.leave?.(); });
+  };
+  // a brush ring drawn over the pad (the system cursor stays visible too)
+  const ringOf = (pad, cls = '') => {
+    const r = mk('i', 'bring ' + cls); pad.append(r);
+    return { show(e, dia, cv, dx = 0, dy = 0) { const pr = pad.getBoundingClientRect(), k = cv.getBoundingClientRect().width / cv.width; r.style.width = r.style.height = `${dia * k}px`; r.style.left = `${e.clientX - pr.left + dx * k}px`; r.style.top = `${e.clientY - pr.top + dy * k}px`; r.style.opacity = 1; }, hide() { r.style.opacity = 0; } };
+  };
+  // an animation loop that only runs while its pad is on screen
+  const animator = (el, step) => {
+    let id = 0, vis = false;
+    const run = (t) => { id = 0; if (vis && step(t)) id = requestAnimationFrame(run); };
+    const go = () => { if (!id && vis) id = requestAnimationFrame(run); };
+    whenVisible(el, (v) => { vis = v; if (v) go(); });
+    return go;
+  };
+  const copy = (im) => new ImageData(new Uint8ClampedArray(im.data), im.width, im.height);
+  const graded = (eng, src, a) => { const o = copy(src); if (eng) eng.adjust(o.data, o.width, o.height, a); return o; };
+
   const FX = {};
 
-  FX.liquify = { // the picture really is liquified, by the Rust engine
-    init(b, pad) {
-      const cv = mk('canvas'), w = 480, h = 190; cv.width = w; cv.height = h; pad.append(cv, mk('span', 'pl', 'Move across the picture'));
-      const g = cv.getContext('2d', { willReadFrequently: true });
-      let orig = null, liq = null, last = null, idle = 0;
-      const fresh = async () => { const eng = await engine; liq?.dispose(); liq = eng ? eng.liquify(orig.data, w, h) : null; };
-      photoP.then(async (img) => {
-        coverDraw(g, img, w, h, 1.1);
-        g.strokeStyle = 'rgb(255 255 255/.22)'; g.lineWidth = 1; g.beginPath();
-        for (let x = 0; x <= w; x += 24) { g.moveTo(x + 0.5, 0); g.lineTo(x + 0.5, h); }
-        for (let y = 0; y <= h; y += 24) { g.moveTo(0, y + 0.5); g.lineTo(w, y + 0.5); }
-        g.stroke(); orig = g.getImageData(0, 0, w, h); fresh();
-      });
-      const heal = () => { if (!orig) return; cv.classList.add('fade'); setTimeout(() => { g.putImageData(orig, 0, 0); fresh(); cv.classList.remove('fade'); }, 260); };
-      pad.addEventListener('pointermove', (e) => {
-        if (!hovering(e)) return;
-        const [u, v] = local(e, pad), p = { x: u * w, y: v * h };
-        if (last && liq) {
-          const dx = p.x - last.x, dy = p.y - last.y, n = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 8));
-          for (let i = 1; i <= n; i++) { const r = liq.dab(last.x + dx * i / n, last.y + dy * i / n, dx / n, dy / n, 0, 80, 0.35, 0.9); if (r) g.putImageData(new ImageData(r.data, r.w, r.h), r.x, r.y); }
-        } else if (last && !liq) { b.warp = Math.max(b.warp, 30); kick(); }
-        last = p; clearTimeout(idle); idle = setTimeout(heal, 1800);
-      });
-      pad.addEventListener('pointerleave', () => { last = null; });
-    },
-    held(b, sp) { b.warp = Math.max(b.warp * 0.85, Math.min(90, sp * 3)); },
-    thrown(b, sp) { b.warp = Math.max(b.warp, Math.min(90, 20 + sp * 2.5)); },
-    tick(b) { b.warp *= b.held ? 1 : 0.92; const on = b.warp > 0.4; b.el.classList.toggle('warping', on); if (on) warpMap.setAttribute('scale', b.warp.toFixed(1)); return on; },
-  };
-
-  FX.face = { // 21-point front mesh plus a side profile; slide for forward growth
-    init(b, pad) {
-      const front = [[60,8],[36,18],[28,42],[32,70],[42,90],[60,104],[78,90],[88,70],[92,42],[84,18],[42,44],[53,45],[67,45],[78,44],[45,34],[75,34],[60,48],[60,62],[53,66],[67,66],[60,80]];
-      const pA = [[150,6],[158,32],[155,42],[176,58],[162,66],[165,74],[160,79],[162,85],[155,92],[158,103],[148,113],[128,117],[124,120]];
-      const pB = [[150,6],[159,32],[157,42],[181,57],[170,64],[175,72],[171,78],[174,84],[168,90],[176,100],[166,111],[136,115],[128,120]];
-      const edges = new Set();
-      front.forEach((p, i) => front.map((q, j) => [Math.hypot(p[0] - q[0], p[1] - q[1]), j]).sort((a, c) => a[0] - c[0]).slice(1, 4).forEach(([, j]) => edges.add(i < j ? i + '-' + j : j + '-' + i)));
-      b.edges = [...edges].map((s) => s.split('-').map(Number));
-      pad.innerHTML = `<svg viewBox="0 0 240 124"><g class="mesh"></g><path class="ghost"/><path class="live"/><g class="pts">${front.map(() => '<circle r="1.8"/>').join('')}${pA.map(() => '<circle r="1.5" class="pp"/>').join('')}</g></svg><span class="pl">forward growth <b>0%</b></span>`;
-      const smooth = (p) => { let d = `M${p[0][0]},${p[0][1]}`; for (let i = 0; i < p.length - 1; i++) { const p0 = p[i - 1] || p[i], p1 = p[i], p2 = p[i + 1], p3 = p[i + 2] || p2; d += ` C${(p1[0] + (p2[0] - p0[0]) / 6).toFixed(1)},${(p1[1] + (p2[1] - p0[1]) / 6).toFixed(1)} ${(p2[0] - (p3[0] - p1[0]) / 6).toFixed(1)},${(p2[1] - (p3[1] - p1[1]) / 6).toFixed(1)} ${p2[0].toFixed(1)},${p2[1].toFixed(1)}`; } return d; };
-      const mesh = pad.querySelector('.mesh'), live = pad.querySelector('.live'), dots = [...pad.querySelectorAll('.pts circle')], lab = pad.querySelector('.pl b');
-      pad.querySelector('.ghost').setAttribute('d', smooth(pA));
-      mesh.innerHTML = b.edges.map(() => '<line/>').join(''); const lines = [...mesh.children];
-      b.g = 0; b.gv = 0; b.gt = 0.35;
-      b.drawFace = () => {
-        const g = b.g, wob = Math.sin(performance.now() / 90) * Math.min(3, Math.abs(b.gv) * 30);
-        const fp = front.map(([x, y], i) => { let dx = 0, dy = 0; if ([3, 4].includes(i)) dx = -3 * g; if ([6, 7].includes(i)) dx = 3 * g; if (i === 5) dy = 5 * g; if (i === 20) dy = 2 * g; return [x + dx, y + dy + (i % 2 ? wob : -wob) * 0.3]; });
-        const pp = pA.map((a, i) => [a[0] + (pB[i][0] - a[0]) * g, a[1] + (pB[i][1] - a[1]) * g]);
-        live.setAttribute('d', smooth(pp));
-        b.edges.forEach(([i, j], k) => { const l = lines[k]; l.setAttribute('x1', fp[i][0]); l.setAttribute('y1', fp[i][1]); l.setAttribute('x2', fp[j][0]); l.setAttribute('y2', fp[j][1]); });
-        fp.concat(pp).forEach(([x, y], i) => { dots[i].setAttribute('cx', x.toFixed(1)); dots[i].setAttribute('cy', y.toFixed(1)); });
-        lab.textContent = `${Math.round(clamp(g, 0, 1) * 100)}%`;
-      };
-      b.drawFace();
-      pad.addEventListener('pointermove', (e) => { if (!hovering(e)) return; b.gt = clamp(local(e, pad)[0] * 1.25 - 0.12, 0, 1); b.toy = true; kick(); });
-    },
-    thrown(b, sp) { b.gv += Math.min(0.3, sp * 0.01); b.toy = true; },
-    tick(b) { const d = b.gt - b.g; b.gv = (b.gv + d * 0.14) * 0.78; b.g += b.gv; b.drawFace(); const on = Math.abs(d) + Math.abs(b.gv) > 0.001; if (!on) b.toy = false; return on; },
-  };
-
-  FX.heal = { // rub the spots away
-    init(b, pad) {
-      pad.classList.add('photo'); const lab = mk('span', 'pl'); pad.append(lab);
-      const spots = []; let left = 0, last = null, wait = 0;
-      const label = () => { lab.textContent = left ? `${left} spot${left > 1 ? 's' : ''} left. Rub them out.` : 'Clean.'; };
-      b.respawn = () => {
-        clearTimeout(wait); spots.forEach((s) => s.el.remove()); spots.length = 0; left = 9;
-        for (let i = 0; i < left; i++) { const s = { x: 0.07 + Math.random() * 0.86, y: 0.12 + Math.random() * 0.7, hp: 1, el: mk('i') }; s.el.style.cssText = `left:${s.x * 100}%;top:${s.y * 100}%;--s:${8 + Math.random() * 10}px`; pad.append(s.el); spots.push(s); }
-        label();
-      };
-      pad.addEventListener('pointermove', (e) => {
-        if (!hovering(e)) return;
-        const r = pad.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, d = last ? Math.hypot(x - last.x, y - last.y) : 0; last = { x, y };
-        spots.forEach((s) => {
-          if (s.hp <= 0 || Math.hypot(s.x * r.width - x, s.y * r.height - y) > 24) return;
-          s.hp -= d / 55; s.el.style.opacity = Math.max(0, s.hp);
-          if (s.hp <= 0) { const ring = mk('span', 'ring'); ring.style.cssText = `left:${s.x * 100}%;top:${s.y * 100}%`; pad.append(ring); ring.addEventListener('animationend', () => ring.remove()); setTimeout(() => ring.remove(), 900); left--; label(); if (!left) wait = setTimeout(b.respawn, 2400); }
-        });
-      });
-      pad.addEventListener('pointerleave', () => { last = null; });
-      b.respawn();
-    },
-    thrown(b, sp) { if (sp > 10) b.respawn(); },
-  };
-
-  FX.layers = { // three translucent sheets: drag them apart, throw the card to fan them
-    init(b, pad) {
-      pad.innerHTML = '<span class="ly l0"><em>Photo</em></span><span class="ly l1"><em>Warm grade · soft light</em></span><span class="ly l2"><em>Text</em>Howdy</span><span class="pl">Drag the layers</span>';
-      b.sheets = [...pad.querySelectorAll('.ly')].map((el) => ({ el, x: 0, y: 0, vx: 0, vy: 0, held: false, tx: 0, ty: 0, sx: 0, sy: 0 }));
-      b.sheets.forEach((s) => {
-        s.el.addEventListener('pointerdown', (e) => { if (e.button) return; s.el.setPointerCapture(e.pointerId); s.held = true; s.sx = e.clientX - s.x; s.sy = e.clientY - s.y; s.tx = s.x; s.ty = s.y; s.el.classList.add('up'); b.toy = true; kick(); });
-        s.el.addEventListener('pointermove', (e) => { if (s.held) { s.tx = e.clientX - s.sx; s.ty = e.clientY - s.sy; } });
-        const up = () => { s.held = false; s.el.classList.remove('up'); };
-        s.el.addEventListener('pointerup', up); s.el.addEventListener('pointercancel', up);
-      });
-    },
-    thrown(b) { b.toy = true; },
-    tick(b) {
-      const f = clamp(Math.hypot(b.vx, b.vy) / 12 + Math.hypot(b.x, b.y) / 160, 0, 1.4), dir = b.vx < 0 ? -1 : 1; let busy = false;
-      b.sheets.forEach((s, i) => {
-        const k = i - 1, hx = s.held ? s.tx : k * f * 30 * dir, hy = s.held ? s.ty : -k * f * 10;
-        s.vx = (s.vx + (hx - s.x) * 0.2) * 0.72; s.vy = (s.vy + (hy - s.y) * 0.2) * 0.72; s.x += s.vx; s.y += s.vy;
-        s.el.style.transform = `translate(${s.x.toFixed(1)}px,${s.y.toFixed(1)}px) rotate(${(k * f * 10 * dir + s.vx * 0.6).toFixed(2)}deg)`;
-        if (s.held || Math.abs(s.x) + Math.abs(s.y) + Math.abs(s.vx) + Math.abs(s.vy) > 0.05) busy = true;
-      });
-      if (!busy) b.toy = false; return busy;
-    },
-  };
-
-  FX.select = { // draw a lasso; it closes and the ants march
-    init(b, pad) {
-      pad.classList.add('photo');
-      pad.innerHTML = '<svg viewBox="0 0 100 100" preserveAspectRatio="none"><defs><mask id="selmask"><rect width="100" height="100" fill="#fff"/><polygon fill="#000"/></mask></defs><rect class="dim" width="100" height="100" mask="url(#selmask)"/><polyline class="ln b" vector-effect="non-scaling-stroke"/><polyline class="ln" vector-effect="non-scaling-stroke"/></svg><span class="pl">Draw a loop</span>';
-      const svg = pad.querySelector('svg'), poly = pad.querySelector('polygon'), ls = [...pad.querySelectorAll('polyline')], lab = pad.querySelector('.pl');
-      let pts = [], drawing = false;
-      const put = (close) => { const s = pts.map((p) => p.join(',')).join(' ') + (close && pts.length ? ' ' + pts[0].join(',') : ''); ls.forEach((l) => l.setAttribute('points', s)); };
-      pad.addEventListener('pointerdown', (e) => { if (e.button) return; pad.setPointerCapture(e.pointerId); drawing = true; pts = []; svg.classList.remove('closed'); poly.setAttribute('points', ''); lab.textContent = 'Lasso'; });
-      pad.addEventListener('pointermove', (e) => { if (!drawing) return; const [u, v] = local(e, pad), p = [+(u * 100).toFixed(1), +(v * 100).toFixed(1)], q = pts[pts.length - 1]; if (!q || Math.hypot(p[0] - q[0], p[1] - q[1]) > 1.2) { pts.push(p); put(false); } });
-      const end = () => { if (!drawing) return; drawing = false; if (pts.length < 6) { pts = []; put(false); lab.textContent = 'Draw a loop'; return; } put(true); poly.setAttribute('points', pts.map((p) => p.join(',')).join(' ')); svg.classList.add('closed'); lab.textContent = 'Selected. Every tool stays inside.'; };
-      pad.addEventListener('pointerup', end); pad.addEventListener('pointercancel', end);
-      // start with a loose loop so the idea reads before anyone draws
-      pts = Array.from({ length: 28 }, (_, i) => { const a = i / 28 * Math.PI * 2; return [+(50 + 30 * Math.cos(a) + 4 * Math.sin(a * 3)).toFixed(1), +(52 + 32 * Math.sin(a) + 3 * Math.cos(a * 2)).toFixed(1)]; });
-      put(true); poly.setAttribute('points', pts.map((p) => p.join(',')).join(' ')); svg.classList.add('closed');
-    },
-  };
-
-  FX.ai = { // a typed prompt turns into a line drawing
-    init(b, pad) {
-      const ARTS = [
-        { p: 'draw a cactus at sundown', d: ['<circle cx="88" cy="20" r="10"/>', '<path d="M8 58h104"/>', '<path d="M54 58V20a5 5 0 0 1 10 0v38"/>', '<path d="M54 38h-7a4 4 0 0 1-4-4v-9"/>', '<path d="M64 32h7a4 4 0 0 0 4-4v-7"/>', '<path d="M18 58c4-6 10-6 14 0"/>'] },
-        { p: 'a horseshoe and two stars', d: ['<path d="M46 10v22a14 14 0 0 0 28 0V10"/>', '<path d="M53 10v22a7 7 0 0 0 14 0V10"/>', '<path d="M20 12l2.4 5 5.6.8-4 3.9.9 5.5-4.9-2.6-4.9 2.6.9-5.5-4-3.9 5.6-.8z"/>', '<path d="M98 30l1.8 3.7 4.1.6-3 2.9.7 4-3.6-1.9-3.6 1.9.7-4-3-2.9 4.1-.6z"/>', '<path d="M10 58h100"/>'] },
-        { p: 'mountains under a crescent moon', d: ['<path d="M6 58l24-28 12 12 20-26 30 42"/>', '<path d="M50 28l6 4 6-8"/>', '<path d="M92 8a10 10 0 1 0 8 16 8 8 0 1 1-8-16z"/>', '<path d="M4 58h112"/>'] },
-      ];
-      pad.classList.add('fx-ai');
-      pad.innerHTML = '<div class="pr"><i></i><span></span></div><svg viewBox="0 0 120 64"></svg><span class="pl">Click for another prompt</span>';
-      const pr = pad.querySelector('.pr span'), svg = pad.querySelector('svg');
-      let n = -1, timer = 0;
-      b.prompt = () => {
-        clearTimeout(timer); n = (n + 1) % ARTS.length; const a = ARTS[n]; svg.innerHTML = ''; let k = 0;
-        const type = () => {
-          pr.textContent = a.p.slice(0, ++k);
-          if (k < a.p.length && !calm) { timer = setTimeout(type, 34 + Math.random() * 40); return; }
-          pr.textContent = a.p;
-          svg.innerHTML = a.d.join(''); [...svg.children].forEach((el, i) => { el.setAttribute('pathLength', '1'); el.style.transitionDelay = `${0.1 + i * 0.14}s`; });
-          requestAnimationFrame(() => requestAnimationFrame(() => svg.classList.add('drawn')));
-        };
-        svg.classList.remove('drawn'); type();
-      };
-      pad.addEventListener('click', () => b.prompt());
-      const once = new IntersectionObserver(([e]) => { if (e.isIntersecting) { b.prompt(); once.disconnect(); } }, { threshold: 0.6 }); once.observe(pad);
-    },
-    thrown(b, sp) { if (sp > 6) b.prompt(); },
-  };
-
-  FX.text = { // tracking and stroke, live
-    init(b, pad) {
-      pad.innerHTML = '<svg viewBox="0 0 240 110"><text x="120" y="70" text-anchor="middle">Howdy</text></svg><span class="pl">tracking <b>0</b> · stroke <b>0</b></span>';
-      const t = pad.querySelector('text'), bs = pad.querySelectorAll('.pl b');
-      b.tr = 0; b.trv = 0; b.trt = 2; b.st = 0; b.stv = 0; b.stt = 1.5;
-      b.drawText = () => { t.setAttribute('letter-spacing', b.tr.toFixed(1)); t.style.strokeWidth = Math.max(0, b.st).toFixed(2); bs[0].textContent = Math.round(b.tr); bs[1].textContent = Math.max(0, b.st).toFixed(1); };
-      pad.addEventListener('pointermove', (e) => { if (!hovering(e)) return; const [u, v] = local(e, pad); b.trt = -4 + u * 22; b.stt = (1 - v) * 6; b.toy = true; kick(); });
-      b.drawText();
-    },
-    thrown(b, sp) { b.trv += Math.min(8, sp * 0.4); b.toy = true; },
-    tick(b) { const a = b.trt - b.tr, c = b.stt - b.st; b.trv = (b.trv + a * 0.16) * 0.74; b.stv = (b.stv + c * 0.16) * 0.74; b.tr += b.trv; b.st += b.stv; b.drawText(); const on = Math.abs(a) + Math.abs(b.trv) + Math.abs(c) + Math.abs(b.stv) > 0.01; if (!on) b.toy = false; return on; },
-  };
-
-  FX.filters = { // 18 real Rust filters in six groups, with a split to compare
-    init(b, pad) {
-      const LIST = { Blur: [[0, 'Motion blur', 0, 14], [5, 'Pixelate', 7]], Artistic: [[6, 'Oil paint', 2, 20], [7, 'Halftone', 6, 45], [1, 'Emboss', 135, 2], [2, 'Edge detect', 2]], Distort: [[10, 'Wave', 6, 50], [11, 'Ripple', 5, 26], [12, 'Twirl', 180, 0.8], [17, 'Pinch / bulge', 0, 0.8, 0.5]], Color: [[3, 'Posterize', 6], [4, 'Threshold', 128], [14, 'Invert'], [15, 'Solarize', 128], [16, 'Sepia', 0.8]], Light: [[8, 'Glow', 10, 1.2], [9, 'Chromatic aberration', 4]], Noise: [[13, 'Add noise', 30, 1]] };
-      const cats = Object.keys(LIST), w = 480, h = 200;
-      pad.removeAttribute('aria-hidden');
-      const cv = mk('canvas'); cv.width = w; cv.height = h; cv.setAttribute('aria-hidden', 'true');
-      const chips = mk('div', 'chips'); chips.setAttribute('role', 'group'); chips.setAttribute('aria-label', 'Filter group');
-      chips.innerHTML = cats.map((c) => `<button type="button" aria-pressed="false">${c}</button>`).join('');
-      const lab = mk('span', 'pl'); pad.append(cv, chips, lab);
-      const g = cv.getContext('2d'), origC = mk('canvas'); origC.width = w; origC.height = h;
-      let orig = null, out = null, split = 0.5, ci = 0, idx = cats.map(() => 0), touched = 0;
-      const show = () => { if (!out) return; g.putImageData(out, 0, 0); const sx = Math.round(split * w); if (sx > 0) g.drawImage(origC, 0, 0, sx, h, 0, 0, sx, h); g.fillStyle = '#fff'; g.fillRect(sx - 1, 0, 2, h); };
-      const run = async () => {
-        if (!orig) return; const f = LIST[cats[ci]][idx[ci]], eng = await engine;
-        out = new ImageData(new Uint8ClampedArray(orig.data), w, h);
-        if (eng) eng.fx(out.data, w, h, f[0], f[2] || 0, f[3] || 0, f[4] || 0);
-        chips.querySelectorAll('button').forEach((x, i) => x.setAttribute('aria-pressed', i === ci));
-        lab.textContent = `${f[1]} · ${cats[ci]}${eng ? ' · Rust' : ''}`; show();
-      };
-      photoP.then((img) => { const o = origC.getContext('2d', { willReadFrequently: true }); coverDraw(o, img, w, h, 1.05); orig = o.getImageData(0, 0, w, h); run(); });
-      chips.querySelectorAll('button').forEach((x, i) => x.addEventListener('click', (e) => { e.stopPropagation(); if (ci === i) idx[i] = (idx[i] + 1) % LIST[cats[i]].length; ci = i; touched = performance.now(); run(); }));
-      cv.addEventListener('pointermove', (e) => { if (!hovering(e)) return; split = local(e, cv)[0]; touched = performance.now(); show(); });
-      cv.addEventListener('click', () => { idx[ci] = (idx[ci] + 1) % LIST[cats[ci]].length; touched = performance.now(); run(); });
-      let next = 0;
-      b.auto = (t) => { // wander through the catalogue while nobody is using it
-        if (calm || t - touched < 4000) return false;
-        split = 0.5 + 0.3 * Math.sin(t / 1400); show();
-        if (t > next) { next = t + 2600; if (next - 2600 > 0) { ci = (ci + 1) % cats.length; run(); } }
-        return true;
-      };
-    },
-    tick(b, t) { return b.auto(t); },
-  };
-
-  FX.gif = { // a loop of frames you can scrub
-    init(b, pad) {
-      const N = 12, w = 480, h = 200, frames = [];
-      const scrib = Array.from({ length: 9 }, (_, i) => [Math.sin(i * 7.1) * 0.5, Math.cos(i * 3.7) * 0.5, 0.35 + (i % 3) * 0.2, i * 0.9]);
-      for (let i = 0; i < N; i++) {
-        const c = mk('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'), t = i / N;
-        const x = 60 + t * 360, bounce = Math.abs(Math.sin(t * Math.PI * 3)), y = 150 - bounce * 70, r = 26, ang = t * Math.PI * 6;
-        g.fillStyle = '#060606'; g.fillRect(0, 0, w, h);
-        g.strokeStyle = 'rgb(255 255 255/.25)'; g.beginPath(); g.moveTo(0, 177); g.lineTo(w, 177); g.stroke();
-        g.fillStyle = `rgb(255 255 255/${0.05 + (1 - bounce) * 0.1})`; g.beginPath(); g.ellipse(x, 178, r * (1.2 - bounce * 0.4), 4, 0, 0, 7); g.fill();
-        g.save(); g.translate(x, y); g.rotate(ang); g.scale(1 + (1 - bounce) * 0.08, 1 - (1 - bounce) * 0.08); g.strokeStyle = '#e9dcc0'; g.lineWidth = 1.4;
-        g.beginPath(); g.arc(0, 0, r, 0, 7); g.stroke();
-        scrib.forEach(([a, bb, s, o]) => { g.beginPath(); g.arc(a * r, bb * r, r * s, o, o + 2.4); g.stroke(); });
-        g.restore(); frames.push(c);
+  FX.liquify = (b, pad) => {
+    const [cv, g] = stage(pad), ring = ringOf(pad); label(pad, 'Move across the picture');
+    let orig = null, liq = null, last = null, idle = 0;
+    const fresh = async () => { const eng = await engine; liq?.dispose(); liq = eng ? eng.liquify(orig.data, PW, PH) : null; };
+    scene.then((s) => {
+      g.putImageData(s.base, 0, 0);
+      g.strokeStyle = 'rgb(255 255 255/.2)'; g.lineWidth = 1; g.beginPath();
+      for (let x = 0; x <= PW; x += 32) { g.moveTo(x + 0.5, 0); g.lineTo(x + 0.5, PH); }
+      for (let y = 0; y <= PH; y += 32) { g.moveTo(0, y + 0.5); g.lineTo(PW, y + 0.5); }
+      g.stroke(); orig = g.getImageData(0, 0, PW, PH); fresh();
+    });
+    const heal = () => { if (!orig) return; cv.classList.add('fade'); setTimeout(() => { g.putImageData(orig, 0, 0); fresh(); cv.classList.remove('fade'); }, 260); };
+    const SIZE = 130;
+    pad.addEventListener('pointermove', (e) => {
+      ring.show(e, SIZE, cv);
+      if (!hovering(e)) { last = null; return; }
+      const p = at(e, cv);
+      if (last && liq) {
+        const dx = p.x - last.x, dy = p.y - last.y, n = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 8));
+        for (let i = 1; i <= n; i++) { const r = liq.dab(last.x + dx * i / n, last.y + dy * i / n, dx / n, dy / n, 0, SIZE, 0.35, 0.9); if (r) g.putImageData(new ImageData(r.data, r.w, r.h), r.x, r.y); }
       }
-      const cv = mk('canvas'); cv.width = w; cv.height = h; const g = cv.getContext('2d');
-      const strip = mk('div', 'strip', Array.from({ length: N }, () => '<i></i>').join('')), lab = mk('span', 'pl');
-      pad.append(cv, strip, lab); const ticks = [...strip.children];
-      let cur = -1, last = 0, touched = 0;
-      b.frame = (i) => { if (i === cur) return; cur = i; g.drawImage(frames[i], 0, 0); ticks.forEach((x, k) => x.classList.toggle('on', k === i)); lab.textContent = `frame ${i + 1} / ${N} · 10 fps`; };
-      pad.addEventListener('pointermove', (e) => { if (!hovering(e)) return; touched = performance.now(); b.frame(Math.min(N - 1, Math.floor(local(e, pad)[0] * N))); });
-      b.frame(0);
-      b.auto = (t) => { if (calm || t - touched < 1500) return false; if (t - last > 100) { last = t; b.frame((cur + 1) % N); } return true; };
-    },
-    tick(b, t) { return b.auto(t); },
+      last = p; clearTimeout(idle); idle = setTimeout(heal, 2200);
+    });
+    pad.addEventListener('pointerleave', () => { last = null; ring.hide(); });
   };
 
-  FX.video = { // two clips, a title, a playhead you can drag
-    init(b, pad) {
-      const w = 480, h = 150, D = 6;
-      pad.innerHTML = '<canvas width="480" height="150"></canvas><div class="vtl"><span class="c a">Peaks</span><span class="c b">Studio</span><span class="c t">Title</span><i class="vph"></i></div><span class="pl tc">00:00.0</span>';
-      const cv = pad.querySelector('canvas'), g = cv.getContext('2d'), ph = pad.querySelector('.vph'), tc = pad.querySelector('.tc');
-      let t = 0, touched = 0, last = 0, imgs = null;
-      Promise.all([photoP, loadImg('assets/editor.jpg')]).then((x) => { imgs = x; draw(); });
-      const draw = () => {
-        if (!imgs) return; const fade = clamp((t - 2.6) / 0.8, 0, 1);
-        g.globalAlpha = 1; g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
-        if (fade < 1) coverDraw(g, imgs[0], w, h, 1.05 + t * 0.03, -t * 6, 0);
-        if (fade > 0) { g.globalAlpha = fade; coverDraw(g, imgs[1], w, h, 1.12 - t * 0.015); g.globalAlpha = 1; }
-        const ta = clamp(Math.min((t - 0.4) / 0.4, (2.6 - t) / 0.4), 0, 1);
-        if (ta > 0) { g.save(); g.globalAlpha = ta; g.fillStyle = '#fff'; g.textAlign = 'center'; g.font = '40px Rye, Georgia, serif'; g.shadowColor = 'rgb(0 0 0/.6)'; g.shadowBlur = 16; g.fillText('West Edit', w / 2, h * 0.6); g.restore(); }
-        ph.style.left = `${t / D * 100}%`; tc.textContent = `00:0${Math.floor(t)}.${Math.floor(t * 10) % 10}`;
-      };
-      pad.addEventListener('pointermove', (e) => { if (!hovering(e)) return; touched = performance.now(); t = local(e, pad)[0] * D; draw(); });
-      b.auto = (now) => { if (calm || now - touched < 1500) return false; t = (t + Math.min(0.05, (now - (last || now)) / 1000)) % D; last = now; draw(); return true; };
-      document.fonts.ready.then(draw);
-    },
-    tick(b, t) { return b.auto(t); },
+  FX.face = (b, pad) => {
+    const [cv, g] = stage(pad), lab = label(pad, 'Drag a point on the face');
+    const H = [[172, 152], [468, 152], [320, 64], [290, 197], [350, 197], [290, 216], [350, 216], [318, 256], [296, 288], [344, 288], [258, 292], [382, 292], [320, 332], [246, 236], [394, 236]];
+    const A = [[0, 0], [320, 0], [640, 0], [0, 200], [640, 200], [0, 400], [320, 400], [640, 400], [40, 60], [600, 60], [40, 330], [600, 330]];
+    const pts = new Float32Array((H.length + A.length) * 4);
+    H.concat(A).forEach(([x, y], i) => pts.set([x, y, x, y], i * 4));
+    let src = null, warp = null, act = -1, grab = null, raf2 = 0, back = 0;
+    const draw = () => {
+      raf2 = 0; if (!src) return;
+      if (warp) g.putImageData(new ImageData(warp.run(pts, 300), PW, PH), 0, 0); else g.putImageData(src, 0, 0);
+      H.forEach((_, i) => {
+        const px = pts[i * 4], py = pts[i * 4 + 1], qx = pts[i * 4 + 2], qy = pts[i * 4 + 3];
+        if (Math.hypot(qx - px, qy - py) > 1) { g.strokeStyle = 'rgb(255 255 255/.35)'; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(px, py); g.lineTo(qx, qy); g.stroke(); g.setLineDash([]); }
+        g.beginPath(); g.arc(qx, qy, i === act ? 8 : 6, 0, 7); g.fillStyle = i === act ? '#ff7a2f' : 'rgb(0 0 0/.55)'; g.fill(); g.lineWidth = 2; g.strokeStyle = '#fff'; g.stroke();
+      });
+    };
+    const redraw = () => { if (!raf2) raf2 = requestAnimationFrame(draw); };
+    scene.then(async (s) => {
+      const f = mk('canvas'); f.width = PW; f.height = PH; const c = f.getContext('2d', { willReadFrequently: true });
+      c.putImageData(s.base, 0, 0); c.fillStyle = 'rgb(0 0 0/.35)'; c.fillRect(0, 0, PW, PH);
+      const fill = (col, fn) => { c.fillStyle = col; c.beginPath(); fn(); c.fill(); };
+      fill('#a0634a', () => { c.rect(288, 300, 64, 100); });
+      fill('#8e2a1f', () => { c.moveTo(230, 400); c.lineTo(320, 338); c.lineTo(410, 400); });
+      fill('#c98a63', () => { c.ellipse(242, 236, 12, 20, 0, 0, 7); c.ellipse(398, 236, 12, 20, 0, 0, 7); });
+      const skin = c.createRadialGradient(305, 215, 20, 320, 235, 120); skin.addColorStop(0, '#e6ad80'); skin.addColorStop(1, '#b97650');
+      fill(skin, () => { c.moveTo(320, 128); c.bezierCurveTo(270, 128, 246, 160, 245, 200); c.bezierCurveTo(243, 250, 250, 280, 266, 300); c.bezierCurveTo(285, 322, 300, 334, 320, 334); c.bezierCurveTo(340, 334, 355, 322, 374, 300); c.bezierCurveTo(390, 280, 397, 250, 395, 200); c.bezierCurveTo(394, 160, 370, 128, 320, 128); });
+      const sh = c.createLinearGradient(0, 150, 0, 200); sh.addColorStop(0, 'rgb(40 20 10/.55)'); sh.addColorStop(1, 'rgb(40 20 10/0)'); fill(sh, () => { c.rect(240, 150, 160, 50); });
+      [290, 350].forEach((x) => { fill('#f3eee6', () => { c.ellipse(x, 216, 15, 7, 0, 0, 7); }); fill('#3b2a1e', () => { c.arc(x + 1, 216, 5.5, 0, 7); }); });
+      c.lineCap = 'round'; c.strokeStyle = '#3a2416'; c.lineWidth = 6;
+      c.beginPath(); c.moveTo(274, 199); c.quadraticCurveTo(290, 191, 306, 197); c.moveTo(334, 197); c.quadraticCurveTo(350, 191, 366, 199); c.stroke();
+      c.lineWidth = 3; c.strokeStyle = '#8c5236'; c.beginPath(); c.moveTo(322, 222); c.quadraticCurveTo(312, 250, 312, 258); c.quadraticCurveTo(320, 266, 330, 259); c.stroke();
+      fill('#4a2e1c', () => { c.moveTo(320, 274); c.bezierCurveTo(300, 268, 284, 276, 282, 296); c.bezierCurveTo(292, 284, 306, 284, 320, 282); c.bezierCurveTo(334, 284, 348, 284, 358, 296); c.bezierCurveTo(356, 276, 340, 268, 320, 274); });
+      c.strokeStyle = '#6b2e22'; c.lineWidth = 4; c.beginPath(); c.moveTo(300, 296); c.quadraticCurveTo(320, 306, 340, 296); c.stroke();
+      fill('#6b4a2b', () => { c.moveTo(262, 152); c.bezierCurveTo(262, 110, 270, 76, 300, 68); c.quadraticCurveTo(320, 78, 340, 68); c.bezierCurveTo(370, 76, 378, 110, 378, 152); });
+      fill('#2c1d12', () => { c.rect(264, 132, 112, 16); });
+      fill('#7b5634', () => { c.ellipse(320, 152, 150, 20, 0, 0, 7); });
+      fill('rgb(255 255 255/.12)', () => { c.ellipse(320, 147, 140, 10, 0, Math.PI, 7); });
+      src = c.getImageData(0, 0, PW, PH);
+      const eng = await engine; warp = eng ? eng.mls(src.data, PW, PH) : null;
+      if (!warp) lab.textContent = 'Points only: the engine did not load';
+      draw();
+    });
+    drag(pad, cv, {
+      down(p) {
+        cancelAnimationFrame(back); let best = 80, bi = -1;
+        H.forEach((_, i) => { const d = Math.hypot(pts[i * 4 + 2] - p.x, pts[i * 4 + 3] - p.y); if (d < best) { best = d; bi = i; } });
+        act = bi; if (bi < 0) return; grab = { x: p.x - pts[bi * 4 + 2], y: p.y - pts[bi * 4 + 3] }; redraw();
+      },
+      move(p) { if (act < 0) return; pts[act * 4 + 2] = clamp(p.x - grab.x, 4, PW - 4); pts[act * 4 + 3] = clamp(p.y - grab.y, 4, PH - 4); lab.textContent = 'Moving-least-squares warp · Rust'; redraw(); },
+      up() { act = -1; redraw(); },
+    });
+    button(pad, 'Reset', () => {
+      const from = Float32Array.from(pts), t0 = performance.now();
+      const step = (t) => { const k = calm ? 1 : ease((t - t0) / 450); H.forEach((_, i) => { pts[i * 4 + 2] = from[i * 4 + 2] + (pts[i * 4] - from[i * 4 + 2]) * k; pts[i * 4 + 3] = from[i * 4 + 3] + (pts[i * 4 + 1] - from[i * 4 + 3]) * k; }); draw(); if (k < 1) back = requestAnimationFrame(step); };
+      back = requestAnimationFrame(step);
+    });
   };
 
-  /* ---------- bodies ---------- */
+  FX.heal = (b, pad) => {
+    const [cv, g] = stage(pad), lab = label(pad, ''), ring = ringOf(pad), srcRing = ringOf(pad, 'src');
+    const R = 26, D = R * 2, tmp = mk('canvas'); tmp.width = tmp.height = D; const tg = tmp.getContext('2d');
+    let spots = [], left = 0, last = null, off = 0, wait = 0, ready = false;
+    const say = () => { lab.textContent = left ? `${left} spot${left > 1 ? 's' : ''} left · paint over them` : 'Clean. New dust in a moment.'; };
+    const seed = (s) => {
+      g.putImageData(s.base, 0, 0); spots = [];
+      for (let k = 0; k < 40 && spots.length < 9; k++) {
+        const x = 50 + Math.random() * (PW - 100), y = 40 + Math.random() * (PH - 80);
+        if (Math.hypot(x - s.sun.x, y - s.sun.y) < 60 || spots.some((o) => Math.hypot(o.x - x, o.y - y) < 70)) continue;
+        spots.push({ x, y });
+        if (spots.length % 3) { const r = 5 + Math.random() * 9, gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, 'rgb(18 10 6/.9)'); gr.addColorStop(0.55, 'rgb(18 10 6/.6)'); gr.addColorStop(1, 'rgb(18 10 6/0)'); g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); }
+        else { g.strokeStyle = 'rgb(15 10 8/.75)'; g.lineWidth = 1.6; g.beginPath(); g.moveTo(x - 14, y + 6); g.quadraticCurveTo(x, y - 12, x + 15, y + 3); g.stroke(); }
+      }
+      left = spots.length; say(); ready = true;
+    };
+    scene.then(seed);
+    const dab = (x, y) => {
+      tg.globalCompositeOperation = 'copy'; tg.drawImage(cv, x + off - R, y - R, D, D, 0, 0, D, D);
+      tg.globalCompositeOperation = 'destination-in'; const gr = tg.createRadialGradient(R, R, R * 0.35, R, R, R); gr.addColorStop(0, '#000'); gr.addColorStop(1, 'rgb(0 0 0/0)'); tg.fillStyle = gr; tg.fillRect(0, 0, D, D);
+      g.drawImage(tmp, x - R, y - R);
+      spots.forEach((s) => { if (!s.done && Math.hypot(s.x - x, s.y - y) < R * 0.75) { s.done = true; left--; say(); if (!left) wait = setTimeout(() => { cv.classList.add('fade'); setTimeout(() => { scene.then(seed); cv.classList.remove('fade'); }, 260); }, 2200); } });
+    };
+    drag(pad, cv, {
+      down(p, e) { if (!ready) return; clearTimeout(wait); off = (p.x > PW / 2 ? -1 : 1) * R * 2.4; last = p; dab(p.x, p.y); ring.show(e, D, cv); srcRing.show(e, D, cv, off); },
+      move(p, e) { ring.show(e, D, cv); srcRing.show(e, D, cv, off); if (!last) return; const n = Math.max(1, Math.ceil(Math.hypot(p.x - last.x, p.y - last.y) / (R * 0.3))); for (let i = 1; i <= n; i++) dab(last.x + (p.x - last.x) * i / n, last.y + (p.y - last.y) * i / n); last = p; },
+      hover(p, e) { ring.show(e, D, cv); },
+      up() { last = null; srcRing.hide(); },
+      leave() { ring.hide(); srcRing.hide(); },
+    });
+  };
+
+  FX.layers = (b, pad) => {
+    pad.classList.add('lpad');
+    pad.innerHTML = '<div class="lstack"><canvas class="lc" width="640" height="400"></canvas><canvas class="lc" width="640" height="400"></canvas><div class="lc ltext"><span>High Country</span></div></div>';
+    const stack = pad.querySelector('.lstack'), layers = [...stack.children], tx = layers[2].firstChild, lab = label(pad, 'Move over it to pull the layers apart · drag the title');
+    scene.then((s) => {
+      [[0, (m) => m], [1, (m) => 255 - m]].forEach(([i, f]) => { const o = copy(s.base); for (let k = 0; k < s.sky.length; k++) o.data[k * 4 + 3] = f(s.sky[k]); layers[i].getContext('2d').putImageData(o, 0, 0); });
+    });
+    const chips = mk('div', 'chips'); chips.setAttribute('role', 'group'); chips.setAttribute('aria-label', 'Layers');
+    ['Title', 'Mountains', 'Sky'].forEach((n, k) => { const el = layers[2 - k]; button(chips, n, (bt) => { const on = bt.getAttribute('aria-pressed') !== 'true'; bt.setAttribute('aria-pressed', on); el.classList.toggle('off', !on); }).setAttribute('aria-pressed', 'true'); });
+    pad.append(chips);
+    const st = { sep: 0, vs: 0, ts: 0, rx: 0, ry: 0, trx: 0, try: 0, x: 0, y: 0 };
+    let tdrag = null;
+    const go = animator(pad, () => {
+      st.vs = (st.vs + (st.ts - st.sep) * 0.12) * 0.75; st.sep += st.vs;
+      st.rx += (st.trx - st.rx) * 0.12; st.ry += (st.try - st.ry) * 0.12;
+      if (calm) { st.sep = st.ts; st.rx = st.trx; st.ry = st.try; }
+      stack.style.transform = `rotateX(${st.rx.toFixed(2)}deg) rotateY(${st.ry.toFixed(2)}deg)`;
+      layers.forEach((l, i) => { l.style.transform = `translateZ(${(st.sep * i).toFixed(1)}px)`; });
+      tx.style.transform = `translate(${st.x.toFixed(1)}px,${st.y.toFixed(1)}px)`;
+      return Math.abs(st.ts - st.sep) + Math.abs(st.vs) + Math.abs(st.trx - st.rx) + Math.abs(st.try - st.ry) > 0.02;
+    });
+    const aim = (e) => { const r = pad.getBoundingClientRect(), u = (e.clientX - r.left) / r.width, v = (e.clientY - r.top) / r.height; st.ts = 46; st.try = (u - 0.5) * 34; st.trx = (0.5 - v) * 22 + 8; go(); };
+    pad.addEventListener('pointermove', (e) => { if (tdrag) { st.x = e.clientX - tdrag.x; st.y = e.clientY - tdrag.y; go(); } aim(e); });
+    pad.addEventListener('pointerdown', (e) => { if (!e.button && !e.target.closest('button')) { e.preventDefault(); aim(e); } });
+    pad.addEventListener('pointerleave', () => { if (tdrag) return; st.ts = 0; st.trx = 0; st.try = 0; go(); });
+    tx.addEventListener('pointerdown', (e) => { if (e.button) return; tx.setPointerCapture(e.pointerId); tdrag = { x: e.clientX - st.x, y: e.clientY - st.y }; tx.classList.add('up'); lab.textContent = 'Title layer'; });
+    const end = () => { tdrag = null; tx.classList.remove('up'); };
+    tx.addEventListener('pointerup', end); tx.addEventListener('pointercancel', end);
+  };
+
+  FX.select = (b, pad) => {
+    const [cv, g] = stage(pad), lab = label(pad, 'Draw a loop around something');
+    const comp = mk('canvas'); comp.width = PW; comp.height = PH; const cg = comp.getContext('2d');
+    let base = null, grey = null, pop = null, pts = [], closed = false, drawing = false, dash = 0, eng = null;
+    const trace = () => { g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); if (closed) g.closePath(); };
+    const draw = () => {
+      g.drawImage(comp, 0, 0); if (pts.length < 2) return;
+      trace(); g.lineWidth = 2; g.setLineDash([7, 6]); g.lineJoin = 'round';
+      g.strokeStyle = '#000'; g.lineDashOffset = dash; g.stroke(); g.strokeStyle = '#fff'; g.lineDashOffset = dash + 6.5; g.stroke(); g.setLineDash([]);
+    };
+    const apply = () => {
+      let m;
+      if (eng) { m = eng.polygon(pts.flat(), PW, PH); eng.feather(m, PW, PH, 2.5); }
+      else { const t = mk('canvas'); t.width = PW; t.height = PH; const tg = t.getContext('2d'); tg.beginPath(); pts.forEach(([x, y], i) => (i ? tg.lineTo(x, y) : tg.moveTo(x, y))); tg.fill(); const a = tg.getImageData(0, 0, PW, PH).data; m = new Uint8Array(PW * PH); for (let i = 0; i < m.length; i++) m[i] = a[i * 4 + 3]; }
+      const o = new ImageData(PW, PH), od = o.data;
+      for (let i = 0; i < m.length; i++) { const k = m[i] / 255, j = i * 4; for (let c = 0; c < 3; c++) od[j + c] = grey.data[j + c] + (pop.data[j + c] - grey.data[j + c]) * k; od[j + 3] = 255; }
+      cg.putImageData(o, 0, 0);
+    };
+    const go = animator(pad, () => { if (!calm) dash -= 0.5; draw(); return closed && !calm; });
+    scene.then(async (s) => {
+      eng = await engine; base = s.base;
+      grey = graded(eng, base, { saturation: -100, exposure: -0.45, contrast: -8 });
+      pop = graded(eng, base, { saturation: 30, vibrance: 35, contrast: 12, exposure: 0.08 });
+      if (!eng) { const t = mk('canvas'); t.width = PW; t.height = PH; const tg = t.getContext('2d'); tg.filter = 'grayscale(1) brightness(.6)'; tg.drawImage(cv, 0, 0); }
+      pts = Array.from({ length: 40 }, (_, i) => { const a = i / 40 * Math.PI * 2; return [s.sun.x - 10 + 150 * Math.cos(a) + 8 * Math.sin(a * 3), s.sun.y + 40 + 85 * Math.sin(a) + 6 * Math.cos(a * 2)]; });
+      closed = true; apply(); go();
+    });
+    drag(pad, cv, {
+      down(p) { if (!base) return; drawing = true; closed = false; pts = [[p.x, p.y]]; cg.putImageData(base, 0, 0); lab.textContent = 'Lasso'; go(); },
+      move(p) { if (!drawing) return; const q = pts[pts.length - 1]; if (Math.hypot(p.x - q[0], p.y - q[1]) > 3) { pts.push([p.x, p.y]); go(); } },
+      up() { if (!drawing) return; drawing = false; if (pts.length < 8) { pts = []; lab.textContent = 'Draw a loop around something'; go(); return; } closed = true; apply(); lab.textContent = eng ? 'Selected: colour pops inside, grey outside · Rust' : 'Selected'; go(); },
+    });
+  };
+
+  FX.filters = (b, pad) => {
+    const LIST = { Blur: [[0, 'Motion blur', 0, 18], [5, 'Pixelate', 9]], Artistic: [[6, 'Oil paint', 3, 20], [7, 'Halftone', 7, 45], [1, 'Emboss', 135, 2], [2, 'Edge detect', 2]], Distort: [[10, 'Wave', 7, 60], [11, 'Ripple', 6, 30], [12, 'Twirl', 180, 0.8], [17, 'Pinch / bulge', 0, 0.8, 0.5]], Color: [[3, 'Posterize', 6], [4, 'Threshold', 128], [14, 'Invert'], [15, 'Solarize', 128], [16, 'Sepia', 0.8]], Light: [[8, 'Glow', 12, 1.2], [9, 'Chromatic aberration', 5]], Noise: [[13, 'Add noise', 30, 1]] };
+    const cats = Object.keys(LIST), [cv, g] = stage(pad);
+    const chips = mk('div', 'chips'); chips.setAttribute('role', 'group'); chips.setAttribute('aria-label', 'Filter group');
+    const lab = label(pad, ''), tags = mk('div', 'ftags', '<span>Before</span><span>After</span>'); pad.append(chips, tags);
+    const origC = mk('canvas'); origC.width = PW; origC.height = PH;
+    let orig = null, out = null, split = 0.5, ci = 0, idx = cats.map(() => 0), touched = 0, next = 0;
+    const show = () => { if (!out) return; g.putImageData(out, 0, 0); const sx = Math.round(split * PW); if (sx > 0) g.drawImage(origC, 0, 0, sx, PH, 0, 0, sx, PH); g.fillStyle = '#fff'; g.fillRect(sx - 1, 0, 2, PH); g.beginPath(); g.arc(sx, PH / 2, 13, 0, 7); g.fill(); g.fillStyle = '#000'; g.beginPath(); g.moveTo(sx - 9, PH / 2); g.lineTo(sx - 3, PH / 2 - 5); g.lineTo(sx - 3, PH / 2 + 5); g.moveTo(sx + 9, PH / 2); g.lineTo(sx + 3, PH / 2 - 5); g.lineTo(sx + 3, PH / 2 + 5); g.fill(); };
+    const run = async () => {
+      if (!orig) return; const f = LIST[cats[ci]][idx[ci]], eng = await engine;
+      out = copy(orig); if (eng) eng.fx(out.data, PW, PH, f[0], f[2] || 0, f[3] || 0, f[4] || 0);
+      chips.querySelectorAll('button').forEach((x, i) => x.setAttribute('aria-pressed', i === ci));
+      lab.textContent = `${f[1]} · ${cats[ci]}${eng ? ' · Rust' : ''}`; show();
+    };
+    cats.forEach((c, i) => button(chips, c, () => { if (ci === i) idx[i] = (idx[i] + 1) % LIST[c].length; ci = i; touched = performance.now(); run(); }));
+    scene.then((s) => { origC.getContext('2d').putImageData(s.base, 0, 0); orig = s.base; run(); go(); });
+    const slide = (p) => { split = clamp(p.x / PW, 0, 1); touched = performance.now(); show(); };
+    drag(pad, cv, { down: slide, move: slide, hover: slide });
+    const go = animator(pad, (t) => {
+      if (calm || !orig) return false;
+      if (t - touched > 4000) { split = 0.5 + 0.3 * Math.sin(t / 1400); show(); if (t > next) { if (next) { ci = (ci + 1) % cats.length; run(); } next = t + 2600; } }
+      return true;
+    });
+  };
+
+  FX.text = (b, pad) => {
+    const [cv, g] = stage(pad);
+    const box = mk('div', 'tbox', '<span class="tt" contenteditable="true" spellcheck="false" role="textbox" aria-label="Title text">High Country</span><i class="th" aria-hidden="true"></i>');
+    pad.append(box); const tt = box.firstChild, th = box.lastChild, lab = label(pad, 'Drag to move · corner to stretch · click to type');
+    scene.then((s) => g.putImageData(s.base, 0, 0));
+    const st = { x: 50, y: 58, sx: 1, sy: 1 };
+    const put = () => { box.style.left = `${st.x}%`; box.style.top = `${st.y}%`; tt.style.transform = `scale(${st.sx.toFixed(3)},${st.sy.toFixed(3)})`; th.style.transform = `translate(${((st.sx - 1) * tt.offsetWidth / 2).toFixed(1)}px,${((st.sy - 1) * tt.offsetHeight / 2).toFixed(1)}px)`; };
+    let mode = null, s0 = null;
+    tt.addEventListener('pointerdown', (e) => {
+      if (e.button || document.activeElement === tt) return;
+      e.preventDefault(); tt.setPointerCapture(e.pointerId); mode = 'move'; s0 = { cx: e.clientX, cy: e.clientY, x: st.x, y: st.y, moved: false }; box.classList.add('on');
+    });
+    th.addEventListener('pointerdown', (e) => {
+      if (e.button) return; e.preventDefault(); e.stopPropagation(); th.setPointerCapture(e.pointerId); mode = 'scale';
+      const r = tt.getBoundingClientRect(); s0 = { ox: r.left + r.width / 2, oy: r.top + r.height / 2, dx: Math.max(10, e.clientX - (r.left + r.width / 2)), dy: Math.max(6, e.clientY - (r.top + r.height / 2)), sx: st.sx, sy: st.sy }; box.classList.add('on');
+    });
+    const mv = (e) => {
+      if (mode === 'move') { const r = pad.getBoundingClientRect(), dx = e.clientX - s0.cx, dy = e.clientY - s0.cy; if (Math.hypot(dx, dy) > 3) s0.moved = true; st.x = clamp(s0.x + dx / r.width * 100, 5, 95); st.y = clamp(s0.y + dy / r.height * 100, 8, 92); put(); }
+      if (mode === 'scale') { st.sx = clamp(s0.sx * (e.clientX - s0.ox) / s0.dx, 0.4, 3); st.sy = clamp(s0.sy * (e.clientY - s0.oy) / s0.dy, 0.4, 3); put(); lab.textContent = `scale ${Math.round(st.sx * 100)}% × ${Math.round(st.sy * 100)}%`; }
+    };
+    const up = () => {
+      if (mode === 'move' && !s0.moved) { tt.focus(); const r = document.createRange(); r.selectNodeContents(tt); getSelection().removeAllRanges(); getSelection().addRange(r); }
+      mode = null; box.classList.remove('on');
+    };
+    [tt, th].forEach((el) => { el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up); });
+    tt.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); tt.blur(); } });
+    tt.addEventListener('input', () => { if (tt.textContent.length > 22) tt.textContent = tt.textContent.slice(0, 22); put(); });
+    tt.addEventListener('blur', () => { if (!tt.textContent.trim()) tt.textContent = 'High Country'; getSelection().removeAllRanges(); put(); });
+    document.fonts.ready.then(put); put();
+    button(pad, 'Reset', () => { Object.assign(st, { x: 50, y: 58, sx: 1, sy: 1 }); tt.textContent = 'High Country'; lab.textContent = 'Drag to move · corner to stretch · click to type'; put(); });
+  };
+
+  FX.ai = (b, pad) => {
+    const [cv, g] = stage(pad); pad.classList.add('fx-ai');
+    const bar = mk('div', 'pr', '<i></i><span></span>'), log = mk('ol', 'alog'), chips = mk('div', 'chips bottom'); pad.append(bar, log, chips);
+    const pr = bar.lastChild; label(pad, 'Scripted demo: no model runs on this page').classList.add('top');
+    const RUNS = [
+      { p: 'Give it a golden-hour grade', steps: [{ t: 'adjust · temperature +55, vibrance +30', a: { temperature: 55, vibrance: 30, exposure: 0.1, contrast: 10, tint: 6 } }, { t: 'adjust · vignette −35', a: { temperature: 55, vibrance: 30, exposure: 0.1, contrast: 10, tint: 6, vignette: -35 } }] },
+      { p: 'Make it a starry night', steps: [{ t: 'adjust · exposure −0.7, temperature −45', a: { exposure: -0.7, temperature: -45, saturation: -25, contrast: 8 } }, { t: 'draw · 70 stars, sky only', d: 'stars' }] },
+      { p: 'Add a lone cactus on the left hill', steps: [{ t: 'new layer · Cactus' }, { t: 'draw · vector path, fill #1d2b22', d: 'cactus' }] },
+    ];
+    let s = null, eng = null, cur = { a: {}, stars: 0, cactus: 0 }, token = 0, stars = [];
+    const CACT = new Path2D('M18 100V22a8 8 0 0 1 16 0v78zM18 62h-9a8 8 0 0 1-8-8V36a4 4 0 0 1 8 0v16h9zM34 52h8V30a4 4 0 0 1 8 0v18a8 8 0 0 1-8 8h-8z');
+    const render = () => {
+      if (!s) return;
+      const o = copy(s.base); if (eng && Object.keys(cur.a).length) eng.adjust(o.data, PW, PH, cur.a); g.putImageData(o, 0, 0);
+      const n = Math.floor(stars.length * cur.stars);
+      for (let i = 0; i < n; i++) { const [x, y, r] = stars[i]; g.fillStyle = `rgb(255 250 235/${0.5 + r / 3})`; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); }
+      if (cur.cactus) {
+        const x = 90, y = s.ridge[110] + 70, k = 1.25; g.save(); g.translate(x, y - 100 * k * cur.cactus); g.scale(k, k * cur.cactus);
+        g.fillStyle = '#1d2b22'; g.fill(CACT); g.strokeStyle = 'rgb(255 170 110/.55)'; g.lineWidth = 1; g.stroke(CACT); g.restore();
+      }
+    };
+    const tween = (fn, ms) => new Promise((ok) => { const t0 = performance.now(); const st = (t) => { const k = calm ? 1 : ease((t - t0) / ms); fn(k); render(); if (k < 1) requestAnimationFrame(st); else ok(); }; requestAnimationFrame(st); });
+    const wait = (ms) => new Promise((ok) => setTimeout(ok, calm ? 0 : ms));
+    const start = async (i) => {
+      const me = ++token, R = RUNS[i]; chips.querySelectorAll('button').forEach((x, k) => x.setAttribute('aria-pressed', k === i));
+      cur = { a: {}, stars: 0, cactus: 0 }; render(); log.innerHTML = ''; pr.textContent = '';
+      for (let k = 1; k <= R.p.length; k++) { if (me !== token) return; pr.textContent = R.p.slice(0, k); await wait(28 + Math.random() * 30); }
+      for (const stp of R.steps) {
+        if (me !== token) return; const li = mk('li'); li.textContent = stp.t; log.append(li); await wait(350); if (me !== token) return;
+        if (stp.a) { const from = { ...cur.a }, keys = new Set([...Object.keys(from), ...Object.keys(stp.a)]); await tween((k) => { if (me !== token) return; const a = {}; keys.forEach((q) => { a[q] = (from[q] || 0) + ((stp.a[q] || 0) - (from[q] || 0)) * k; }); cur.a = a; }, 800); }
+        if (stp.d === 'stars') await tween((k) => { if (me === token) cur.stars = k; }, 1200);
+        if (stp.d === 'cactus') await tween((k) => { if (me === token) cur.cactus = k; }, 900);
+        li.classList.add('done');
+      }
+    };
+    RUNS.forEach((r, i) => button(chips, r.p, () => start(i)));
+    scene.then(async (sc) => {
+      s = sc; eng = await engine;
+      for (let k = 0; k < 400 && stars.length < 70; k++) { const x = Math.random() * PW, y = Math.random() * PH; if (s.sky[(y | 0) * PW + (x | 0)] === 255 && y < s.ridge[x | 0] - 14 && Math.hypot(x - s.sun.x, y - s.sun.y) > 50) stars.push([x, y, 0.5 + Math.random() * 1.2]); }
+      render();
+      const once = new IntersectionObserver(([e]) => { if (e.isIntersecting) { start(0); once.disconnect(); } }, { threshold: 0.5 }); once.observe(pad);
+    });
+  };
+
+  FX.gif = (b, pad) => {
+    const N = 16, [cv, g] = stage(pad), strip = mk('div', 'strip', Array.from({ length: N }, () => '<i></i>').join('')), lab = label(pad, 'Building frames…');
+    pad.append(strip); const ticks = [...strip.children], frames = [];
+    let cur = -1, last = 0, touched = 0;
+    const frame = (i) => { if (i === cur || !frames[i]) return; cur = i; g.drawImage(frames[i], 0, 0); ticks.forEach((x, k) => x.classList.toggle('on', k === i)); lab.textContent = `frame ${i + 1} / ${N} · 8 fps`; };
+    scene.then(async (s) => {
+      const eng = await engine, sunC = mk('canvas'); sunC.width = PW; sunC.height = PH; const sg = sunC.getContext('2d');
+      for (let i = 0; i < N; i++) {
+        const t = i / (N - 1), f = mk('canvas'); f.width = PW; f.height = PH; const fg = f.getContext('2d', { willReadFrequently: true });
+        fg.putImageData(s.clean, 0, 0);
+        const y = s.sun.y - 50 + t * 150, r = 26;
+        sg.globalCompositeOperation = 'source-over'; sg.clearRect(0, 0, PW, PH);
+        const gl = sg.createRadialGradient(s.sun.x, y, r, s.sun.x, y, 190); gl.addColorStop(0, `rgb(255 214 160/${0.55 * (1 - t * 0.7)})`); gl.addColorStop(1, 'rgb(255 190 130/0)'); sg.fillStyle = gl; sg.fillRect(0, 0, PW, PH);
+        sg.fillStyle = '#fde3b8'; sg.beginPath(); sg.arc(s.sun.x, y, r, 0, 7); sg.fill();
+        sg.globalCompositeOperation = 'destination-in'; sg.drawImage(s.skyC, 0, 0);
+        fg.drawImage(sunC, 0, 0);
+        if (eng) { const d = fg.getImageData(0, 0, PW, PH); eng.adjust(d.data, PW, PH, { exposure: -0.85 * t ** 1.4, temperature: 25 * (1 - t) - 35 * t, saturation: -18 * t }); fg.putImageData(d, 0, 0); }
+        const sa = clamp((t - 0.55) / 0.45, 0, 1);
+        if (sa) { fg.fillStyle = `rgb(255 250 235/${sa * 0.8})`; for (let k = 0; k < 60; k++) { const x = (k * 97.3) % PW, yy = (k * 53.7) % (PH * 0.45); if (s.sky[(yy | 0) * PW + (x | 0)] === 255) { fg.beginPath(); fg.arc(x, yy, 0.6 + (k % 3) * 0.4, 0, 7); fg.fill(); } } }
+        frames.push(f);
+      }
+      frame(0); go();
+    });
+    const scrub = (p) => { touched = performance.now(); frame(clamp(Math.floor(p.x / PW * N), 0, N - 1)); };
+    drag(pad, cv, { down: scrub, move: scrub, hover: scrub });
+    const go = animator(pad, (t) => { if (calm || !frames.length) return false; if (t - touched > 1500 && t - last > 125) { last = t; frame((cur + 1) % N); } return true; });
+  };
+
+  FX.video = (b, pad) => {
+    const D = 6, VW = 640, VH = 330, [cv, g] = stage(pad, VW, VH);
+    pad.insertAdjacentHTML('beforeend', '<div class="vtl"><span class="c a">Dusk</span><span class="c b">Night</span><span class="c t">Title</span><i class="vph"></i></div>');
+    const ph = pad.querySelector('.vph'), tc = label(pad, '00:00.0'), tl = pad.querySelector('.vtl');
+    let t = 0, touched = 0, last = 0, A = null, B = null;
+    const draw = () => {
+      if (!A) return; const fade = clamp((t - 2.64) / 0.72, 0, 1);
+      g.globalAlpha = 1; g.fillStyle = '#000'; g.fillRect(0, 0, VW, VH);
+      if (fade < 1) coverDraw(g, A, VW, VH, 1.04 + t * 0.03, -t * 6, 0);
+      if (fade > 0) { g.globalAlpha = fade; coverDraw(g, B, VW, VH, 1.14 - t * 0.015, (t - 3) * 8, 0); g.globalAlpha = 1; }
+      const ta = clamp(Math.min((t - 0.4) / 0.4, (2.4 - t) / 0.4), 0, 1);
+      if (ta > 0) { g.save(); g.globalAlpha = ta; g.fillStyle = '#fff'; g.textAlign = 'center'; g.font = '58px Rye, Georgia, serif'; g.shadowColor = 'rgb(0 0 0/.6)'; g.shadowBlur = 18; g.fillText('West Edit', VW / 2, VH * 0.58); g.restore(); }
+      ph.style.left = `${t / D * 100}%`; tc.textContent = `00:0${Math.floor(t)}.${Math.floor(t * 10) % 10}${fade > 0 && fade < 1 ? ' · cross-fade' : ''}`;
+    };
+    scene.then(async (s) => {
+      const eng = await engine, a = mk('canvas'), bb = mk('canvas'); a.width = bb.width = PW; a.height = bb.height = PH;
+      a.getContext('2d').putImageData(s.base, 0, 0);
+      const n = graded(eng, s.clean, { exposure: -0.75, temperature: -50, saturation: -20, contrast: 6 }), bg = bb.getContext('2d'); bg.putImageData(n, 0, 0);
+      bg.fillStyle = 'rgb(255 250 235/.85)'; for (let k = 0; k < 80; k++) { const x = (k * 131.7) % PW, y = (k * 71.3) % (PH * 0.5); if (s.sky[(y | 0) * PW + (x | 0)] === 255) { bg.beginPath(); bg.arc(x, y, 0.6 + (k % 3) * 0.45, 0, 7); bg.fill(); } }
+      if (!eng) { bg.globalCompositeOperation = 'multiply'; bg.fillStyle = '#334'; bg.fillRect(0, 0, PW, PH); }
+      A = a; B = bb; draw(); go();
+    });
+    const scrub = (e) => { const r = pad.getBoundingClientRect(); touched = performance.now(); t = clamp((e.clientX - r.left) / r.width, 0, 0.999) * D; draw(); };
+    drag(pad, cv, { down: (p, e) => scrub(e), move: (p, e) => scrub(e), hover: (p, e) => scrub(e) });
+    const go = animator(pad, (now) => { if (calm || !A) return false; if (now - touched > 1500) { t = (t + Math.min(0.05, (now - (last || now)) / 1000)) % D; draw(); } last = now; return true; });
+    document.fonts.ready.then(draw); tl.setAttribute('aria-hidden', 'true');
+  };
+
+  /* ---------- bodies: pick up, swing, spring home. No collisions. ---------- */
   [...table.querySelectorAll('.card')].forEach((el) => {
-    const f = FX[el.dataset.fx] || {}, pad = el.querySelector('.pad');
-    const tilt = parseFloat(el.style.getPropertyValue('--tilt')) || 0;
-    const b = { el, f, pad, tilt, x: 0, y: 0, vx: 0, vy: 0, tx: 0, ty: 0, r: tilt, vr: 0, sc: 1, vs: 0, rx: 0, ry: 0, vrx: 0, vry: 0, mx: 0, my: 0, held: false, free: false, freeT: 0, hover: false, hu: 0.5, hv: 0.5, ox: 0, oy: 0, warp: 0, speed: 0, toy: false, hist: [], home: { x: 0, y: 0, w: 0, h: 0 }, idle: true };
+    const pad = el.querySelector('.pad'), tilt = parseFloat(el.style.getPropertyValue('--tilt')) || 0;
+    const b = { el, tilt, x: 0, y: 0, vx: 0, vy: 0, tx: 0, ty: 0, r: tilt, vr: 0, sc: 1, vs: 0, rx: 0, ry: 0, vrx: 0, vry: 0, held: false, hover: false, overPad: false, hu: 0.5, hv: 0.5, ox: 0, oy: 0, hist: [], w: 0, h: 0, idle: true };
     bodies.push(b);
-    if (pad) f.init?.(b, pad);
+    if (pad) FX[el.dataset.fx]?.(b, pad);
     let start = { x: 0, y: 0 };
     el.addEventListener('pointerdown', (e) => {
       if (calm || e.button !== 0 || e.target.closest('.pad')) return;
       el.setPointerCapture(e.pointerId);
-      const tr = table.getBoundingClientRect();
-      b.ox = clamp(e.clientX - tr.left - b.home.x - b.x, 0, b.home.w); b.oy = clamp(e.clientY - tr.top - b.home.y - b.y, 0, b.home.h);
+      const r = el.getBoundingClientRect(); b.w = el.offsetWidth; b.h = el.offsetHeight;
+      b.ox = clamp(e.clientX - r.left, 0, b.w); b.oy = clamp(e.clientY - r.top, 0, b.h);
       start = { x: e.clientX - b.x, y: e.clientY - b.y }; b.tx = b.x; b.ty = b.y;
       b.hist = [{ x: e.clientX, y: e.clientY, t: performance.now() }];
-      b.held = true; b.free = false; b.sc = 0.97; el.classList.add('held'); f.grab?.(b); kick();
+      b.held = true; el.classList.add('held'); kick();
     });
     el.addEventListener('pointermove', (e) => {
       if (b.held) {
         b.tx = e.clientX - start.x; b.ty = e.clientY - start.y;
-        const now = performance.now(), p = b.hist[b.hist.length - 1];
-        b.speed = Math.max(b.speed, Math.hypot(e.clientX - p.x, e.clientY - p.y) / Math.max(8, now - p.t) * 16);
-        b.hist.push({ x: e.clientX, y: e.clientY, t: now }); while (b.hist.length > 2 && now - b.hist[0].t > 90) b.hist.shift();
+        const now = performance.now(); b.hist.push({ x: e.clientX, y: e.clientY, t: now }); while (b.hist.length > 2 && now - b.hist[0].t > 90) b.hist.shift();
       } else if (e.pointerType === 'mouse' && !calm) {
-        const tr = table.getBoundingClientRect();
-        b.hu = clamp((e.clientX - tr.left - b.home.x - b.x) / b.home.w, 0, 1); b.hv = clamp((e.clientY - tr.top - b.home.y - b.y) / b.home.h, 0, 1);
+        const r = el.getBoundingClientRect();
+        b.hu = clamp((e.clientX - r.left) / r.width, 0, 1); b.hv = clamp((e.clientY - r.top) / r.height, 0, 1);
         b.hover = true; b.overPad = !!e.target.closest('.pad'); kick();
       }
     });
     el.addEventListener('pointerleave', () => { b.hover = false; kick(); });
     const drop = () => {
       if (!b.held) return; b.held = false; el.classList.remove('held');
-      const now = performance.now(), a = b.hist[0], z = b.hist[b.hist.length - 1], dt = Math.max(16, z.t - a.t);
-      const fresh = now - z.t < 80;
-      b.vx = fresh ? clamp((z.x - a.x) / dt * 16.7, -70, 70) : 0; b.vy = fresh ? clamp((z.y - a.y) / dt * 16.7, -70, 70) : 0;
-      const sp = Math.hypot(b.vx, b.vy); b.free = sp > 1.5; b.freeT = now;
-      f.thrown?.(b, sp); kick();
+      const now = performance.now(), a = b.hist[0], z = b.hist[b.hist.length - 1], dt = Math.max(16, z.t - a.t), fresh = now - z.t < 80;
+      // a throw only adds a little swing; the card always heads straight home
+      b.vx = fresh ? clamp((z.x - a.x) / dt * 16.7, -30, 30) : 0; b.vy = fresh ? clamp((z.y - a.y) / dt * 16.7, -30, 30) : 0;
+      kick();
     };
     el.addEventListener('pointerup', drop); el.addEventListener('pointercancel', drop); el.addEventListener('lostpointercapture', drop);
   });
 
-  const measure = () => { W = table.clientWidth; H = table.clientHeight; bodies.forEach((b) => { b.home = { x: b.el.offsetLeft, y: b.el.offsetTop, w: b.el.offsetWidth, h: b.el.offsetHeight }; }); };
-  new ResizeObserver(() => { measure(); kick(); }).observe(table); measure();
-
-  const M = 18, REST = 0.62, INSET = 6;
-  const wake = (b, t) => { if (!b.held) { b.free = true; b.freeT = t; } };
-  function collide(t) {
-    for (let i = 0; i < bodies.length; i++) for (let j = i + 1; j < bodies.length; j++) {
-      const a = bodies[i], c = bodies[j];
-      if (!(a.held || a.free || c.held || c.free)) continue;
-      const ma = a.held ? 0 : 1, mc = c.held ? 0 : 1; if (!ma && !mc) continue;
-      const ax = a.home.x + a.x + INSET, ay = a.home.y + a.y + INSET, aw = a.home.w - INSET * 2, ah = a.home.h - INSET * 2;
-      const cx = c.home.x + c.x + INSET, cy = c.home.y + c.y + INSET, cw = c.home.w - INSET * 2, chh = c.home.h - INSET * 2;
-      const ox = Math.min(ax + aw, cx + cw) - Math.max(ax, cx), oy = Math.min(ay + ah, cy + chh) - Math.max(ay, cy);
-      if (ox <= 0 || oy <= 0) continue;
-      const tot = ma + mc;
-      if (ox < oy) {
-        const s = ax + aw / 2 < cx + cw / 2 ? -1 : 1; a.x += s * ox * ma / tot; c.x -= s * ox * mc / tot;
-        const rv = a.vx - c.vx; if (rv * s < 0) { const k = (1 + REST) * rv / tot; a.vx -= k * ma; c.vx += k * mc; a.vr += rv * 0.25 * ma; c.vr -= rv * 0.25 * mc; }
-      } else {
-        const s = ay + ah / 2 < cy + chh / 2 ? -1 : 1; a.y += s * oy * ma / tot; c.y -= s * oy * mc / tot;
-        const rv = a.vy - c.vy; if (rv * s < 0) { const k = (1 + REST) * rv / tot; a.vy -= k * ma; c.vy += k * mc; a.vr -= rv * 0.2 * ma; c.vr += rv * 0.2 * mc; }
-      }
-      if (ma) wake(a, t); if (mc) wake(c, t);
-      if (Math.max(Math.abs(a.vx - c.vx), Math.abs(a.vy - c.vy)) > 6) { a.f.thrown?.(a, 8); c.f.thrown?.(c, 8); }
-    }
-  }
-
-  function loop(t) {
+  function loop() {
     raf = 0; if (!shown) return;
     let busy = false;
     for (const b of bodies) {
-      if (b.held) {
-        b.vx = (b.vx + (b.tx - b.x) * 0.24) * 0.7; b.vy = (b.vy + (b.ty - b.y) * 0.24) * 0.7;
-      } else if (b.free) {
-        b.vx *= 0.972; b.vy *= 0.972;
-        const L = b.home.x + b.x, T = b.home.y + b.y;
-        if (L < -M && b.vx < 0) { b.x = -M - b.home.x; b.vx *= -REST; b.vr += b.vy * 0.2; }
-        if (L + b.home.w > W + M && b.vx > 0) { b.x = W + M - b.home.w - b.home.x; b.vx *= -REST; b.vr -= b.vy * 0.2; }
-        if (T < -M && b.vy < 0) { b.y = -M - b.home.y; b.vy *= -REST; b.vr -= b.vx * 0.2; }
-        if (T + b.home.h > H + M && b.vy > 0) { b.y = H + M - b.home.h - b.home.y; b.vy *= -REST; b.vr += b.vx * 0.2; }
-        if (Math.hypot(b.vx, b.vy) < 0.8 && t - b.freeT > 500) b.free = false;
-      } else {
-        b.vx = (b.vx + -b.x * 0.09) * 0.8; b.vy = (b.vy + -b.y * 0.09) * 0.8;
-      }
+      const { el } = b;
+      if (b.held) { b.vx = (b.vx + (b.tx - b.x) * 0.24) * 0.7; b.vy = (b.vy + (b.ty - b.y) * 0.24) * 0.7; }
+      else { b.vx = (b.vx - b.x * 0.1) * 0.78; b.vy = (b.vy - b.y * 0.1) * 0.78; }
       b.x += b.vx; b.y += b.vy;
-    }
-    collide(t);
-    for (const b of bodies) {
-      const { el, f } = b;
-      const swing = (b.held ? b.tilt * 0.3 : b.tilt) + clamp(-b.vx * (b.held ? 1.4 : 0.5), -26, 26);
-      b.vr = clamp((b.vr + (swing - b.r) * 0.16) * 0.8, -6, 6); b.r = clamp(b.r + b.vr, -30, 30);
-      b.vs = (b.vs + ((b.held ? 1.05 : 1) - b.sc) * 0.25) * 0.68; b.sc += b.vs;
-      // lean: toward the cursor on hover, into the motion in flight
-      const k = b.overPad ? 0.35 : 1;
-      let trx = 0, try_ = 0, tmx = 0, tmy = 0;
-      if (b.hover && !b.held) { trx = (0.5 - b.hv) * 16 * k; try_ = (b.hu - 0.5) * 18 * k; tmx = (b.hu - 0.5) * 10 * k; tmy = (b.hv - 0.5) * 8 * k; }
-      if (b.free || b.held) { trx += clamp(-b.vy * 0.7, -22, 22); try_ += clamp(b.vx * 0.7, -22, 22); }
+      const swing = (b.held ? b.tilt * 0.3 : b.tilt) + clamp(-b.vx * (b.held ? 1.4 : 0.5), -20, 20);
+      b.vr = clamp((b.vr + (swing - b.r) * 0.16) * 0.8, -6, 6); b.r = clamp(b.r + b.vr, -24, 24);
+      b.vs = (b.vs + ((b.held ? 1.04 : 1) - b.sc) * 0.25) * 0.68; b.sc += b.vs;
+      // lean toward the cursor over the text; stay flat over the pad so the tools stay precise
+      let trx = 0, try_ = 0;
+      if (b.hover && !b.held && !b.overPad) { trx = (0.5 - b.hv) * 10; try_ = (b.hu - 0.5) * 12; }
+      if (b.held) { trx += clamp(-b.vy * 0.7, -18, 18); try_ += clamp(b.vx * 0.7, -18, 18); }
       b.vrx = (b.vrx + (trx - b.rx) * 0.14) * 0.75; b.rx += b.vrx;
       b.vry = (b.vry + (try_ - b.ry) * 0.14) * 0.75; b.ry += b.vry;
-      b.mx += (tmx - b.mx) * 0.15; b.my += (tmy - b.my) * 0.15;
-      b.speed *= 0.9;
-      if (b.held) f.held?.(b, b.speed);
-      const fxBusy = !!f.tick?.(b, t);
-      const moving = b.held || b.free || b.hover || Math.abs(b.x) + Math.abs(b.y) + Math.abs(b.vx) + Math.abs(b.vy) + Math.abs(b.r - b.tilt) + Math.abs(b.vr) + Math.abs(b.rx) + Math.abs(b.ry) + Math.abs(b.mx) + Math.abs(b.my) > 0.06;
-      el.classList.toggle('flying', b.free);
+      const away = Math.abs(b.x) + Math.abs(b.y) + Math.abs(b.vx) + Math.abs(b.vy);
+      const moving = b.held || away + Math.abs(b.r - b.tilt) + Math.abs(b.vr) + Math.abs(b.rx) + Math.abs(b.ry) + Math.abs(b.sc - 1) > 0.05 || (b.hover && !b.overPad);
+      el.classList.toggle('flying', !b.held && away > 0.5);
       if (moving) {
-        const sp = Math.min(0.06, Math.hypot(b.vx, b.vy) * 0.003);
         el.style.transformOrigin = b.held ? `${b.ox}px ${b.oy}px` : '';
-        el.style.transform = `translate3d(${(b.x + b.mx).toFixed(2)}px,${(b.y + b.my).toFixed(2)}px,0) perspective(900px) rotateX(${b.rx.toFixed(2)}deg) rotateY(${b.ry.toFixed(2)}deg) rotate(${b.r.toFixed(2)}deg) scale(${(b.sc * (1 + sp)).toFixed(4)},${(b.sc / (1 + sp)).toFixed(4)})`;
-        el.style.setProperty('--gx', `${(b.hover ? b.hu : 0.5 - b.ry / 40) * 100}%`); el.style.setProperty('--gy', `${(b.hover ? b.hv : 0.5 + b.rx / 40) * 100}%`);
-        el.style.setProperty('--go', clamp((b.hover ? 0.8 : 0) + (Math.abs(b.rx) + Math.abs(b.ry)) / 20, 0, 1).toFixed(2));
-        b.idle = false;
-      } else if (!b.idle) { el.style.transform = ''; el.style.transformOrigin = ''; el.style.setProperty('--go', 0); b.x = b.y = b.vx = b.vy = b.rx = b.ry = b.mx = b.my = 0; b.r = b.tilt; b.idle = true; }
-      if (moving || fxBusy) busy = true;
+        el.style.transform = `translate3d(${b.x.toFixed(2)}px,${b.y.toFixed(2)}px,0) perspective(900px) rotateX(${b.rx.toFixed(2)}deg) rotateY(${b.ry.toFixed(2)}deg) rotate(${b.r.toFixed(2)}deg) scale(${b.sc.toFixed(4)})`;
+        el.style.setProperty('--gx', `${b.hu * 100}%`); el.style.setProperty('--gy', `${b.hv * 100}%`);
+        el.style.setProperty('--go', clamp((b.hover && !b.overPad ? 0.8 : 0) + (Math.abs(b.rx) + Math.abs(b.ry)) / 20, 0, 1).toFixed(2));
+        b.idle = false; busy = true;
+      } else if (!b.idle) {
+        el.style.transform = ''; el.style.transformOrigin = ''; el.style.setProperty('--go', 0); el.classList.remove('flying');
+        b.x = b.y = b.vx = b.vy = b.rx = b.ry = b.vr = b.vrx = b.vry = b.vs = 0; b.sc = 1; b.r = b.tilt; b.idle = true;
+      }
     }
     if (busy) raf = requestAnimationFrame(loop);
   }
-  whenVisible(table, (v) => { shown = v; if (v) { measure(); kick(); } });
+  whenVisible(table, (v) => { shown = v; if (v) kick(); });
 })();
 
 
-/* Mini editor on the hero photo */
+/* Mini West Edit: a small copy of the app's editor. Every control works on the photo,
+   and every pixel operation runs in the Rust engine (canvas fallbacks if it fails to load). */
 (async () => {
-  const cv = document.getElementById('ed'); if (!cv) return;
-  const stage = cv.parentElement, ctx = cv.getContext('2d'), W = cv.width, H = cv.height;
-  const badge = stage.querySelector('.ed-engine'), split = stage.querySelector('.split'), knob = split.querySelector('.knob');
-  const cursor = document.createElement('div'); cursor.className = 'ed-cursor'; stage.append(cursor);
+  const app = document.getElementById('app'); if (!app) return;
+  const cv = document.getElementById('ed'), stage = cv.parentElement, ctx = cv.getContext('2d'), W = cv.width, H = cv.height;
+  const split = stage.querySelector('.split'), knob = split.querySelector('.knob'), textsEl = stage.querySelector('.ed-texts');
+  const optsEl = app.querySelector('.app-opts'), layersEl = app.querySelector('.app-layers');
+  const stEng = app.querySelector('.st-eng'), stXY = app.querySelector('.st-xy'), stLayers = app.querySelector('.st-layers'), stMsg = app.querySelector('.st-msg');
+  const cursor = mk('div', 'ed-cursor'); stage.append(cursor);
   const img = await photoP;
-  const base = document.createElement('canvas'); base.width = W; base.height = H;
-  const bctx = base.getContext('2d', { willReadFrequently: true }); bctx.drawImage(img, 0, 0, W, H);
-  const orig = bctx.getImageData(0, 0, W, H);
-  const origC = document.createElement('canvas'); origC.width = W; origC.height = H; origC.getContext('2d').putImageData(orig, 0, 0);
-  const paint = document.createElement('canvas'); paint.width = W; paint.height = H; const pctx = paint.getContext('2d');
+  const bctx = mk('canvas'); bctx.width = W; bctx.height = H; const bg = bctx.getContext('2d', { willReadFrequently: true }); bg.drawImage(img, 0, 0, W, H);
+  const orig = bg.getImageData(0, 0, W, H);
+  const origC = mk('canvas'); origC.width = W; origC.height = H; origC.getContext('2d').putImageData(orig, 0, 0);
+  const paint = mk('canvas'); paint.width = W; paint.height = H; const pctx = paint.getContext('2d', { willReadFrequently: true });
   const eng = await engine;
-  badge.textContent = eng ? 'Rust engine · WebAssembly' : 'Canvas preview'; badge.classList.toggle('ok', !!eng);
-  if (!eng) cv.closest('.ed').querySelectorAll('[data-tool=liquify],[data-tool=twirl]').forEach((b) => { b.disabled = true; });
-  let liq = eng ? eng.liquify(orig.data, W, H) : null;
+  stEng.textContent = eng ? 'Rust engine · WebAssembly' : 'Canvas preview (engine unavailable)'; stEng.classList.toggle('ok', !!eng);
+  if (!eng) app.querySelectorAll('[data-tool=liquify],[data-tool=twirl],[data-tool=filters]').forEach((b) => b.remove());
+
+  /* document state */
   const warped = new ImageData(new Uint8ClampedArray(orig.data), W, H);
-  const LOOKS = {
-    none: null,
-    golden: { exposure: 0.15, contrast: 12, saturation: 22, vibrance: 20, temperature: 55, tint: 8, vignette: -25 },
-    noir: { contrast: 45, saturation: -100, vignette: -45, grain: 18, exposure: -0.05 },
-    dust: { contrast: -12, saturation: -35, temperature: 45, brightness: 6, grain: 22, vignette: -20 },
-    frost: { exposure: 0.1, saturation: -25, temperature: -60, tint: -6, contrast: 8 },
-    soft: { blur: 1.6, brightness: 8, contrast: -8, vignette: -15 },
-  };
-  const CSSF = { golden: 'sepia(.35) saturate(1.5) brightness(1.08)', noir: 'grayscale(1) contrast(1.35)', dust: 'sepia(.6) contrast(.9) brightness(1.05)', frost: 'hue-rotate(-12deg) saturate(.7) brightness(1.1)', soft: 'blur(1px) brightness(1.05)' };
-  let tool = 'brush', look = 'none', color = '#f4e9d8', size = 70, comparing = false, splitX = 0.5, raf = 0, refilter = true;
-  const out = new ImageData(W, H), tmp = document.createElement('canvas'); tmp.width = W; tmp.height = H; const tctx = tmp.getContext('2d');
+  const ADJ = [['exposure', 'Exposure', -1, 1, 0.05], ['contrast', 'Contrast', -60, 60, 1], ['saturation', 'Saturation', -100, 100, 1], ['temperature', 'Temperature', -100, 100, 1]];
+  const FILTERS = [[-1, 'None'], [8, 'Glow', 12, 1.2], [6, 'Oil paint', 3, 20], [7, 'Halftone', 6, 45], [10, 'Wave', 6, 50], [16, 'Sepia', 0.8], [3, 'Posterize', 6], [0, 'Motion blur', 0, 14]];
+  const st = { adj: { exposure: 0, contrast: 0, saturation: 0, temperature: 0 }, filter: 0, texts: [], vis: { photo: true, paint: true } };
+  let tool = 'brush', color = '#f4e9d8', size = 40, textSize = 44, comparing = false, splitX = 0.5, raf = 0, refilter = true, nextId = 1;
+  const out = new ImageData(W, H), tmp = mk('canvas'); tmp.width = W; tmp.height = H; const tctx = tmp.getContext('2d');
+  const say = (m) => { stMsg.textContent = m; };
+
+  /* history: whole-state snapshots, capped */
+  const undo = [], redo = [];
+  const snap = () => ({ warped: new Uint8ClampedArray(warped.data), paint: pctx.getImageData(0, 0, W, H), adj: { ...st.adj }, filter: st.filter, texts: st.texts.map((t) => ({ ...t })), vis: { ...st.vis } });
+  let cur = snap();
+  const commit = (msg) => { undo.push(cur); if (undo.length > 24) undo.shift(); redo.length = 0; cur = snap(); say(msg); sync(); };
+  const restore = (s) => { warped.data.set(s.warped); pctx.putImageData(s.paint, 0, 0); st.adj = { ...s.adj }; st.filter = s.filter; st.texts = s.texts.map((t) => ({ ...t })); st.vis = { ...s.vis }; cur = s; renderTexts(); options(); redraw(true); sync(); };
+  const doUndo = () => { if (!undo.length) return; redo.push(cur); restore(undo.pop()); say('Undo'); };
+  const doRedo = () => { if (!redo.length) return; undo.push(cur); restore(redo.pop()); say('Redo'); };
+
+  /* render: photo layer (warp, filter, adjustments) + paint layer; text layers are live DOM on top */
   const render = () => {
     raf = 0;
     if (refilter) {
       out.data.set(warped.data);
-      const a = LOOKS[look];
-      if (a && eng) { if (a.blur) eng.gaussian(out.data, W, H, a.blur); eng.adjust(out.data, W, H, a); }
+      const f = FILTERS[st.filter];
+      if (eng && f[0] >= 0) eng.fx(out.data, W, H, f[0], f[2] || 0, f[3] || 0, f[4] || 0);
+      if (Object.values(st.adj).some(Boolean)) {
+        if (eng) eng.adjust(out.data, W, H, st.adj);
+      }
       tctx.putImageData(out, 0, 0); refilter = false;
     }
-    ctx.filter = !eng && look !== 'none' ? CSSF[look] : 'none';
-    ctx.drawImage(tmp, 0, 0); ctx.filter = 'none';
-    ctx.drawImage(paint, 0, 0);
-    if (comparing) { const sw = Math.round(W * splitX); if (sw > 0) ctx.drawImage(origC, 0, 0, sw, H, 0, 0, sw, H); }
+    ctx.clearRect(0, 0, W, H);
+    if (st.vis.photo) {
+      ctx.filter = !eng && Object.values(st.adj).some(Boolean) ? `brightness(${1 + st.adj.exposure * 0.5}) contrast(${1 + st.adj.contrast / 100}) saturate(${1 + st.adj.saturation / 100})` : 'none';
+      ctx.drawImage(tmp, 0, 0); ctx.filter = 'none';
+    }
+    if (st.vis.paint) ctx.drawImage(paint, 0, 0);
+    if (comparing) { const sw = Math.round(W * splitX); if (sw > 0) { ctx.clearRect(0, 0, sw, H); ctx.drawImage(origC, 0, 0, sw, H, 0, 0, sw, H); } }
   };
   const redraw = (re) => { if (re) refilter = true; if (!raf) raf = requestAnimationFrame(render); };
-  redraw(true);
 
+  /* layers panel */
+  const EYE = '<svg class="ico" viewBox="0 0 24 24"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>';
+  const sync = () => {
+    const rows = [...st.texts].reverse().map((t) => ({ id: 't' + t.id, name: `T  ${t.text}`, on: t.on })).concat([{ id: 'paint', name: 'Paint', on: st.vis.paint }, { id: 'photo', name: 'Photo', on: st.vis.photo }]);
+    layersEl.innerHTML = rows.map((r) => `<li><button type="button" class="eye" aria-pressed="${r.on}" data-layer="${r.id}" aria-label="Show ${r.name.replace('T  ', 'text ')}">${EYE}</button><span>${r.name.replace(/</g, '&lt;')}</span></li>`).join('');
+    stLayers.textContent = `${rows.length} layers`;
+    app.querySelectorAll('[data-cmd=undo]').forEach((b) => { b.disabled = !undo.length; });
+    app.querySelectorAll('[data-cmd=redo]').forEach((b) => { b.disabled = !redo.length; });
+  };
+  layersEl.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-layer]'); if (!b) return; const id = b.dataset.layer;
+    if (id[0] === 't') { const t = st.texts.find((x) => 't' + x.id === id); t.on = !t.on; renderTexts(); } else { st.vis[id] = !st.vis[id]; redraw(false); }
+    commit('Layer visibility');
+  });
+
+  /* text layers */
+  const renderTexts = () => {
+    textsEl.innerHTML = '';
+    st.texts.forEach((t) => {
+      const el = mk('div', 'ed-text'); el.textContent = t.text; el.hidden = !t.on;
+      el.style.left = `${t.x * 100}%`; el.style.top = `${t.y * 100}%`; el.style.fontSize = `calc(${t.size / W * 100} * var(--sw, 1%))`; el.style.color = t.color;
+      el.dataset.id = t.id; textsEl.append(el);
+    });
+    fit();
+  };
+  const fit = () => { stage.style.setProperty('--sw', `${stage.clientWidth / 100}px`); };
+  new ResizeObserver(fit).observe(stage);
+  let tdrag = null;
+  textsEl.addEventListener('pointerdown', (e) => {
+    const el = e.target.closest('.ed-text'); if (!el || el.isContentEditable || e.button) return;
+    e.preventDefault(); e.stopPropagation(); el.setPointerCapture(e.pointerId);
+    const t = st.texts.find((x) => x.id === +el.dataset.id); tdrag = { el, t, sx: e.clientX, sy: e.clientY, x: t.x, y: t.y, moved: false };
+  });
+  textsEl.addEventListener('pointermove', (e) => {
+    if (!tdrag) return; const r = stage.getBoundingClientRect(), dx = e.clientX - tdrag.sx, dy = e.clientY - tdrag.sy;
+    if (Math.hypot(dx, dy) > 3) tdrag.moved = true;
+    tdrag.t.x = clamp(tdrag.x + dx / r.width, 0.02, 0.98); tdrag.t.y = clamp(tdrag.y + dy / r.height, 0.04, 0.98);
+    tdrag.el.style.left = `${tdrag.t.x * 100}%`; tdrag.el.style.top = `${tdrag.t.y * 100}%`;
+  });
+  const tup = () => { if (!tdrag) return; const d = tdrag; tdrag = null; if (d.moved) commit('Move text'); else edit(d.el, d.t); };
+  textsEl.addEventListener('pointerup', tup); textsEl.addEventListener('pointercancel', tup);
+  const edit = (el, t) => {
+    el.contentEditable = 'true'; el.spellcheck = false; el.focus();
+    const r = document.createRange(); r.selectNodeContents(el); getSelection().removeAllRanges(); getSelection().addRange(r);
+    const done = () => { el.removeEventListener('blur', done); el.contentEditable = 'false'; const v = el.textContent.trim().slice(0, 30); if (!v) { st.texts = st.texts.filter((x) => x !== t); renderTexts(); commit('Delete text'); return; } if (v !== t.text) { t.text = v; commit('Edit text'); } el.textContent = v; };
+    el.addEventListener('blur', done);
+    el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); el.blur(); } });
+  };
+
+  /* tool options in the right panel */
+  const slider = (key, label, min, max, step, val) => `<label class="app-sl"><span>${label}<b>${val}</b></span><input type="range" min="${min}" max="${max}" step="${step}" value="${val}" data-k="${key}" /></label>`;
+  const options = () => {
+    const name = { brush: 'Brush', eraser: 'Eraser', liquify: 'Liquify', twirl: 'Twirl', adjust: 'Adjustments', filters: 'Filters', text: 'Text' }[tool];
+    let h = `<h4>${name}</h4>`;
+    if (['brush', 'eraser', 'liquify', 'twirl'].includes(tool)) h += slider('size', 'Size', 8, 140, 1, size);
+    if (tool === 'brush') h += `<div class="app-sw" role="radiogroup" aria-label="Colour">${['#f4e9d8', '#ff7a2f', '#4fc3ff', '#111111'].map((c) => `<button type="button" role="radio" aria-checked="${c === color}" style="--c:${c}" data-c="${c}" aria-label="Colour ${c}"></button>`).join('')}</div>`;
+    if (tool === 'eraser') h += '<p class="app-hint">Erases paint and restores warped pixels from the original.</p>';
+    if (tool === 'liquify') h += '<p class="app-hint">Drag to push pixels.</p>';
+    if (tool === 'twirl') h += '<p class="app-hint">Hold or drag to twist.</p>';
+    if (tool === 'adjust') h += ADJ.map(([k, l, a, b, s]) => slider(k, l, a, b, s, st.adj[k])).join('') + '<button type="button" class="app-btn" data-act="adj-reset">Reset adjustments</button>';
+    if (tool === 'filters') h += `<div class="app-fl">${FILTERS.map((f, i) => `<button type="button" aria-pressed="${i === st.filter}" data-f="${i}">${f[1]}</button>`).join('')}</div>`;
+    if (tool === 'text') h += slider('tsize', 'Size', 18, 90, 1, textSize) + `<div class="app-sw" role="radiogroup" aria-label="Text colour">${['#ffffff', '#f4e9d8', '#ff7a2f'].map((c) => `<button type="button" role="radio" aria-checked="${c === color}" style="--c:${c}" data-c="${c}" aria-label="Colour ${c}"></button>`).join('')}</div><p class="app-hint">Click the photo to add text. Drag to move, click to edit.</p>`;
+    optsEl.innerHTML = h;
+  };
+  optsEl.addEventListener('input', (e) => {
+    const k = e.target.dataset.k; if (!k) return; const v = +e.target.value; e.target.previousElementSibling.querySelector('b').textContent = v;
+    if (k === 'size') size = v; else if (k === 'tsize') textSize = v; else { st.adj[k] = v; redraw(true); }
+  });
+  optsEl.addEventListener('change', (e) => { const k = e.target.dataset.k; if (k && k in st.adj) commit(`Adjust ${k}`); });
+  optsEl.addEventListener('click', (e) => {
+    const c = e.target.closest('[data-c]'), f = e.target.closest('[data-f]'), a = e.target.closest('[data-act]');
+    if (c) { color = c.dataset.c; options(); }
+    if (f) { st.filter = +f.dataset.f; redraw(true); options(); commit(`Filter: ${FILTERS[st.filter][1]}`); }
+    if (a) { Object.keys(st.adj).forEach((k) => { st.adj[k] = 0; }); redraw(true); options(); commit('Reset adjustments'); }
+  });
+  const setTool = (t) => {
+    if (!app.querySelector(`[data-tool=${t}]`)) return; tool = t;
+    app.querySelectorAll('[data-tool]').forEach((x) => x.setAttribute('aria-checked', x.dataset.tool === t));
+    stage.dataset.tool = t; if (t === 'text' && !['#ffffff', '#f4e9d8', '#ff7a2f'].includes(color)) color = '#ffffff'; options();
+  };
+  app.querySelectorAll('[data-tool]').forEach((b) => b.addEventListener('click', () => setTool(b.dataset.tool)));
+
+  /* painting and warping on the canvas */
   const pos = (e) => { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H, k: W / r.width }; };
-  const MODES = { liquify: 0, twirl: 4, restore: 6 };
-  let last = null, held = false, spin = 0;
+  let last = null, held = false, spin = 0, liq = null, dirty = false;
   const write = (r) => { for (let row = 0; row < r.h; row++) warped.data.set(r.data.subarray(row * r.w * 4, (row + 1) * r.w * 4), ((r.y + row) * W + r.x) * 4); };
+  const restoreDab = (x, y) => { // eraser: blend the original back in with a soft round brush
+    const R = size / 2, x0 = Math.max(0, x - R | 0), y0 = Math.max(0, y - R | 0), x1 = Math.min(W - 1, x + R | 0), y1 = Math.min(H - 1, y + R | 0), d = warped.data, o = orig.data;
+    for (let j = y0; j <= y1; j++) for (let i = x0; i <= x1; i++) { const q = Math.hypot(i - x, j - y) / R; if (q >= 1) continue; const a = (1 - q * q) * 0.5, p = (j * W + i) * 4; for (let c = 0; c < 3; c++) d[p + c] += (o[p + c] - d[p + c]) * a; }
+  };
   const stroke = (p) => {
-    const prev = last || p; last = p;
-    if (tool === 'brush') {
-      pctx.strokeStyle = color; pctx.lineCap = pctx.lineJoin = 'round'; pctx.lineWidth = size * 0.22; pctx.globalAlpha = 0.9;
-      pctx.beginPath(); pctx.moveTo(prev.x, prev.y); pctx.lineTo(p.x + 0.01, p.y); pctx.stroke(); redraw(false); return;
+    const prev = last || p; last = p; dirty = true;
+    if (tool === 'brush' || tool === 'eraser') {
+      pctx.save(); pctx.lineCap = pctx.lineJoin = 'round'; pctx.lineWidth = size * (tool === 'brush' ? 0.5 : 1);
+      if (tool === 'eraser') pctx.globalCompositeOperation = 'destination-out'; pctx.strokeStyle = color;
+      pctx.beginPath(); pctx.moveTo(prev.x, prev.y); pctx.lineTo(p.x + 0.01, p.y); pctx.stroke(); pctx.restore();
+      if (tool === 'eraser') { const n = Math.max(1, Math.ceil(Math.hypot(p.x - prev.x, p.y - prev.y) / 4)); for (let i = 1; i <= n; i++) restoreDab(prev.x + (p.x - prev.x) * i / n, prev.y + (p.y - prev.y) * i / n); redraw(true); } else redraw(false);
+      return;
     }
-    if (tool === 'restore') { pctx.save(); pctx.globalCompositeOperation = 'destination-out'; pctx.beginPath(); pctx.arc(p.x, p.y, size / 2, 0, 7); pctx.fill(); pctx.restore(); }
-    if (!liq) { redraw(false); return; }
+    if (!liq) return;
     const n = Math.max(1, Math.ceil(Math.hypot(p.x - prev.x, p.y - prev.y) / 6));
     for (let i = 1; i <= n; i++) {
-      const x = prev.x + (p.x - prev.x) * i / n, y = prev.y + (p.y - prev.y) * i / n;
-      const r = liq.dab(x, y, (p.x - prev.x) / n, (p.y - prev.y) / n, MODES[tool], size, 0.35, tool === 'twirl' ? 0.2 : tool === 'restore' ? 0.5 : 0.8);
+      const r = liq.dab(prev.x + (p.x - prev.x) * i / n, prev.y + (p.y - prev.y) * i / n, (p.x - prev.x) / n, (p.y - prev.y) / n, tool === 'twirl' ? 4 : 0, size * 1.6, 0.35, tool === 'twirl' ? 0.2 : 0.8);
       if (r) write(r);
     }
     redraw(true);
   };
-  // Twirl and restore keep working while the pointer is held still, like the app.
-  const hold = () => { spin = 0; if (!held || !last || !['twirl', 'restore'].includes(tool)) return; const p = last; last = p; stroke(p); spin = requestAnimationFrame(hold); };
-  cv.addEventListener('pointerdown', (e) => { if (comparing) return; cv.setPointerCapture(e.pointerId); held = true; last = null; stroke(pos(e)); if (!spin) spin = requestAnimationFrame(hold); });
+  const hold = () => { spin = 0; if (!held || !last || tool !== 'twirl') return; stroke(last); spin = requestAnimationFrame(hold); };
+  cv.addEventListener('pointerdown', (e) => {
+    if (comparing || e.button) return;
+    if (tool === 'adjust' || tool === 'filters') { say(tool === 'adjust' ? 'Use the sliders on the right' : 'Pick a filter on the right'); return; }
+    if (tool === 'text') {
+      e.preventDefault();
+      const p = pos(e), t = { id: nextId++, text: 'Howdy', x: p.x / W, y: p.y / H, size: textSize, color, on: true };
+      st.texts.push(t); renderTexts(); commit('Add text'); edit(textsEl.lastChild, t); return;
+    }
+    cv.setPointerCapture(e.pointerId); held = true; last = null; dirty = false;
+    if ((tool === 'liquify' || tool === 'twirl') && eng) { liq?.dispose(); liq = eng.liquify(warped.data, W, H); }
+    stroke(pos(e)); if (!spin) spin = requestAnimationFrame(hold);
+  });
   cv.addEventListener('pointermove', (e) => {
     const r = cv.getBoundingClientRect(), p = pos(e);
-    cursor.style.width = cursor.style.height = `${(tool === 'brush' ? size * 0.22 : size) / p.k}px`;
-    cursor.style.left = `${e.clientX - r.left}px`; cursor.style.top = `${e.clientY - r.top}px`; cursor.style.opacity = comparing || e.pointerType === 'touch' ? 0 : 1;
+    stXY.textContent = `X ${Math.floor(clamp(p.x, 0, W - 1))} · Y ${Math.floor(clamp(p.y, 0, H - 1))}`;
+    const ring = ['brush', 'eraser', 'liquify', 'twirl'].includes(tool) && !comparing && e.pointerType !== 'touch';
+    const d = tool === 'brush' ? size * 0.5 : tool === 'eraser' ? size : size * 1.6;
+    cursor.style.width = cursor.style.height = `${d / p.k}px`;
+    cursor.style.left = `${e.clientX - r.left}px`; cursor.style.top = `${e.clientY - r.top}px`; cursor.style.opacity = ring ? 1 : 0;
     if (held) stroke(p);
   });
-  const up = () => { held = false; last = null; };
+  const up = () => { if (!held) return; held = false; last = null; if (dirty) commit({ brush: 'Brush stroke', eraser: 'Erase', liquify: 'Liquify', twirl: 'Twirl' }[tool]); };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
-  cv.addEventListener('pointerleave', () => { cursor.style.opacity = 0; });
+  cv.addEventListener('pointerleave', () => { cursor.style.opacity = 0; stXY.textContent = ''; });
 
-  const root = stage.closest('.ed');
-  const radio = (sel, fn) => { const bs = root.querySelectorAll(sel); bs.forEach((b) => b.addEventListener('click', () => { bs.forEach((x) => x.setAttribute('aria-checked', x === b)); fn(b); })); };
-  radio('.seg button', (b) => { tool = b.dataset.tool; });
-  radio('.looks button', (b) => { look = b.dataset.look; redraw(true); });
-  if (!eng) root.querySelectorAll('.seg button').forEach((x) => x.setAttribute('aria-checked', x.dataset.tool === 'brush'));
-  root.querySelectorAll('.swatches button').forEach((b) => b.addEventListener('click', () => {
-    root.querySelectorAll('.swatches button').forEach((x) => x.setAttribute('aria-pressed', x === b)); color = getComputedStyle(b).getPropertyValue('--c').trim();
-    tool = 'brush'; root.querySelectorAll('.seg button').forEach((x) => x.setAttribute('aria-checked', x.dataset.tool === 'brush'));
-  }));
-  root.querySelector('.size input').addEventListener('input', (e) => { size = +e.target.value; });
-  const cmp = root.querySelector('[data-act=compare]');
+  /* compare, menus, commands, shortcuts */
   const setSplit = (v) => { splitX = clamp(v, 0, 1); split.style.setProperty('--split', `${splitX * 100}%`); knob.setAttribute('aria-valuenow', Math.round(splitX * 100)); redraw(false); };
-  cmp.addEventListener('click', () => { comparing = !comparing; cmp.setAttribute('aria-pressed', comparing); split.hidden = !comparing; setSplit(0.5); });
+  const toggleCompare = () => { comparing = !comparing; app.querySelectorAll('.app-ib[data-cmd=compare]').forEach((b) => b.setAttribute('aria-pressed', comparing)); split.hidden = !comparing; textsEl.hidden = comparing; setSplit(0.5); say(comparing ? 'Comparing with the original' : ''); };
   split.addEventListener('pointerdown', (e) => { split.setPointerCapture(e.pointerId); const r = split.getBoundingClientRect(); setSplit((e.clientX - r.left) / r.width); });
   split.addEventListener('pointermove', (e) => { if (e.buttons) { const r = split.getBoundingClientRect(); setSplit((e.clientX - r.left) / r.width); } });
   knob.addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft') setSplit(splitX - 0.05); if (e.key === 'ArrowRight') setSplit(splitX + 0.05); });
-  root.querySelector('[data-act=reset]').addEventListener('click', () => {
-    warped.data.set(orig.data); pctx.clearRect(0, 0, W, H);
-    if (eng) { liq.dispose(); liq = eng.liquify(orig.data, W, H); }
-    redraw(true);
+  const resetDoc = () => { warped.data.set(orig.data); pctx.clearRect(0, 0, W, H); Object.keys(st.adj).forEach((k) => { st.adj[k] = 0; }); st.filter = 0; st.texts = []; st.vis = { photo: true, paint: true }; renderTexts(); options(); redraw(true); commit('Reverted to original'); };
+  const CMD = { undo: doUndo, redo: doRedo, compare: toggleCompare, reset: resetDoc };
+  const menus = [...app.querySelectorAll('.app-menu')];
+  const closeMenus = () => menus.forEach((m) => { m.lastElementChild.hidden = true; m.firstElementChild.setAttribute('aria-expanded', 'false'); });
+  menus.forEach((m) => m.firstElementChild.addEventListener('click', (e) => { e.stopPropagation(); const open = m.lastElementChild.hidden; closeMenus(); m.lastElementChild.hidden = !open; m.firstElementChild.setAttribute('aria-expanded', open); }));
+  document.addEventListener('click', closeMenus);
+  app.querySelectorAll('[data-cmd]').forEach((b) => b.addEventListener('click', () => { closeMenus(); CMD[b.dataset.cmd](); }));
+  const active = () => app.matches(':hover') || app.contains(document.activeElement);
+  addEventListener('keydown', (e) => {
+    if (!active() || e.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && e.target.type !== 'range') return;
+    const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
+    if (mod && k === 'z' && !e.shiftKey) { e.preventDefault(); doUndo(); return; }
+    if (mod && (k === 'y' || (k === 'z' && e.shiftKey))) { e.preventDefault(); doRedo(); return; }
+    if (mod || e.altKey) return;
+    const t = { b: 'brush', e: 'eraser', y: 'liquify', a: 'adjust', t: 'text' }[k]; if (t) { setTool(t); return; }
+    if (k === '\\') toggleCompare();
+    if (k === '[' || k === ']') { size = clamp(size + (k === ']' ? 8 : -8), 8, 140); options(); }
   });
-})();
 
-/* Workspaces: Image (layers), GIF (frames), Video (timeline) */
-(async () => {
-  const tabs = [...document.querySelectorAll('.ws-tabs [role=tab]')]; if (!tabs.length) return;
-  const ink = document.querySelector('.ws-ink');
-  const img = await photoP, alt = await loadImg('assets/editor.jpg');
-  const cover = (g, im, w, h, z = 1, ox = 0, oy = 0) => { const k = Math.max(w / im.width, h / im.height) * z, dw = im.width * k, dh = im.height * k; g.drawImage(im, (w - dw) / 2 + ox, (h - dh) / 2 + oy, dw, dh); };
-  const title = (g, w, h, text, a, y = 0.5, sz = 64) => { if (a <= 0) return; g.save(); g.globalAlpha = a; g.fillStyle = '#fff'; g.textAlign = 'center'; g.font = `${sz}px Rye, Georgia, serif`; g.shadowColor = 'rgb(0 0 0/.6)'; g.shadowBlur = 20; g.fillText(text, w / 2, h * y); g.restore(); };
-  const loops = {};
-
-  // Image: toggle layers
-  const ic = document.getElementById('ws-img'), ig = ic.getContext('2d'), on = { title: true, grade: true, vignette: true };
-  const drawImgWs = () => {
-    const { width: w, height: h } = ic; cover(ig, img, w, h);
-    if (on.grade) { ig.globalCompositeOperation = 'soft-light'; ig.fillStyle = '#ff8a3d'; ig.globalAlpha = 0.55; ig.fillRect(0, 0, w, h); ig.globalAlpha = 1; ig.globalCompositeOperation = 'source-over'; }
-    if (on.vignette) { const gr = ig.createRadialGradient(w / 2, h / 2, h * 0.3, w / 2, h / 2, w * 0.7); gr.addColorStop(0, 'rgb(0 0 0/0)'); gr.addColorStop(1, 'rgb(0 0 0/.75)'); ig.fillStyle = gr; ig.fillRect(0, 0, w, h); }
-    if (on.title) title(ig, w, h, 'High Country', 1, 0.56, 54);
-  };
-  drawImgWs(); document.fonts.ready.then(drawImgWs);
-  document.querySelectorAll('.layers button[data-layer]:not(:disabled)').forEach((b) => b.addEventListener('click', () => { on[b.dataset.layer] = !on[b.dataset.layer]; b.setAttribute('aria-pressed', on[b.dataset.layer]); drawImgWs(); }));
-
-  // GIF: frames built from the photo (a slow push-in while the light goes from day to dusk)
-  const gc = document.getElementById('ws-gif'), gg = gc.getContext('2d'), N = 12, frames = [], use = Array(N).fill(true);
-  const strip = document.getElementById('frames'), badge = document.getElementById('gif-badge'), fpsIn = document.getElementById('gif-fps');
-  const label = () => { badge.textContent = `${use.filter(Boolean).length} frames · ${fpsIn.value} fps`; };
-  for (let i = 0; i < N; i++) {
-    const f = document.createElement('canvas'); f.width = 640; f.height = 400; const g = f.getContext('2d'), t = i / N, s = Math.sin(t * Math.PI * 2);
-    g.filter = `sepia(${0.15 + 0.35 * (1 - s) / 2}) saturate(${1.1 + 0.3 * s}) brightness(${1 + 0.08 * s})`;
-    cover(g, img, 640, 400, 1.08 + 0.06 * s, 24 * Math.cos(t * Math.PI * 2), 0); g.filter = 'none';
-    g.globalCompositeOperation = 'soft-light'; g.fillStyle = `rgb(255 150 70/${0.35 * (1 - s) / 2})`; g.fillRect(0, 0, 640, 400);
-    frames.push(f);
-    const b = document.createElement('button'); b.setAttribute('aria-pressed', 'true'); b.setAttribute('aria-label', `Frame ${i + 1}`);
-    const th = document.createElement('canvas'); th.width = 96; th.height = 60; th.getContext('2d').drawImage(f, 0, 0, 96, 60); b.append(th); strip.append(b);
-    b.addEventListener('click', () => { if (use.filter(Boolean).length === 1 && use[i]) return; use[i] = !use[i]; b.setAttribute('aria-pressed', use[i]); label(); });
-  }
-  fpsIn.addEventListener('input', label);
-  let gi = 0, gl = 0;
-  const gifTick = (t) => {
-    loops.gif = requestAnimationFrame(gifTick);
-    if (t - gl < 1000 / fpsIn.value) return; gl = t;
-    do gi = (gi + 1) % N; while (!use[gi]);
-    gg.drawImage(frames[gi], 0, 0); strip.querySelectorAll('button').forEach((b, k) => b.classList.toggle('now', k === gi));
-  };
-  gg.drawImage(frames[0], 0, 0);
-
-  // Video: scrub a timeline of two clips that cross-fade, with a title and a credit
-  const vc = document.getElementById('ws-vid'), vg = vc.getContext('2d'), tl = document.getElementById('tl'), ph = document.getElementById('ph'), tm = document.getElementById('vid-time'), play = document.getElementById('vid-play');
-  const D = 8; let vt = 0, playing = false, vlast = 0;
-  const wave = document.getElementById('wave'); for (let i = 0; i < 90; i++) { const x = document.createElement('i'); x.style.height = `${18 + 70 * Math.abs(Math.sin(i * 0.37) * Math.cos(i * 0.11))}%`; wave.append(x); }
-  const drawVid = () => {
-    const w = 640, h = 400, a1 = 0.56 * D, b0 = 0.44 * D, fade = clamp((vt - b0) / (a1 - b0), 0, 1);
-    vg.globalAlpha = 1; vg.fillStyle = '#000'; vg.fillRect(0, 0, w, h);
-    if (fade < 1) cover(vg, img, w, h, 1 + vt / D * 0.25, -vt * 6, 0);
-    if (fade > 0) { vg.globalAlpha = fade; cover(vg, alt, w, h, 1.15 - Math.max(0, vt - b0) / D * 0.15, 0, 0); vg.globalAlpha = 1; }
-    const tIn = (s, e) => clamp(Math.min((vt - s * D) / 0.4, (e * D - vt) / 0.4), 0, 1);
-    title(vg, w, h, 'West Edit', tIn(0.08, 0.4), 0.55, 62);
-    title(vg, w, h, 'cut in a 1.6 MB app', tIn(0.62, 0.92), 0.88, 26);
-    ph.style.setProperty('--x', `${vt / D * (tl.clientWidth - 60)}px`);
-    tm.textContent = `00:0${Math.floor(vt)}.${Math.floor(vt * 10) % 10}`;
-    tl.setAttribute('aria-valuenow', vt.toFixed(1));
-  };
-  const setPlay = (p) => { playing = p; vlast = 0; play.setAttribute('aria-pressed', p); play.textContent = p ? 'Pause' : 'Play'; };
-  const scrub = (e) => { const r = tl.getBoundingClientRect(); vt = clamp((e.clientX - r.left - 48) / (r.width - 60), 0, 1) * D; drawVid(); };
-  tl.addEventListener('pointerdown', (e) => { tl.setPointerCapture(e.pointerId); setPlay(false); scrub(e); });
-  tl.addEventListener('pointermove', (e) => { if (e.buttons) scrub(e); });
-  tl.addEventListener('keydown', (e) => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { setPlay(false); vt = clamp(vt + (e.key === 'ArrowRight' ? 0.25 : -0.25), 0, D); drawVid(); e.preventDefault(); } });
-  const vidTick = (t) => { loops.vid = requestAnimationFrame(vidTick); if (!playing) return; vt = (vt + Math.min(0.05, (t - (vlast || t)) / 1000)) % D; vlast = t; drawVid(); };
-  play.addEventListener('click', () => setPlay(!playing));
-  drawVid(); document.fonts.ready.then(drawVid); new ResizeObserver(drawVid).observe(tl);
-
-  // Tabs
-  let cur = 0, shown = false;
-  const run = () => {
-    cancelAnimationFrame(loops.gif); cancelAnimationFrame(loops.vid);
-    if (!shown) return;
-    if (cur === 1 && !calm) loops.gif = requestAnimationFrame(gifTick);
-    if (cur === 2) loops.vid = requestAnimationFrame(vidTick);
-  };
-  const select = (i, focus) => {
-    cur = i; tabs.forEach((t, k) => { t.setAttribute('aria-selected', k === i); t.tabIndex = k === i ? 0 : -1; document.getElementById(t.getAttribute('aria-controls')).hidden = k !== i; });
-    ink.style.transform = `translateX(${i * 100}%)`; if (focus) tabs[i].focus();
-    if (i === 2) { setPlay(!calm); drawVid(); }
-    run();
-  };
-  tabs.forEach((t, i) => { t.addEventListener('click', () => select(i)); t.addEventListener('keydown', (e) => { if (e.key === 'ArrowRight') select((i + 1) % 3, true); if (e.key === 'ArrowLeft') select((i + 2) % 3, true); }); });
-  whenVisible(document.querySelector('.ws'), (v) => { shown = v; run(); });
-})();
-
-/* Scroll story: select > reshape > filter > text > export */
-(async () => {
-  const sec = document.getElementById('story'), cv = sec?.querySelector('canvas'); if (!cv) return;
-  const g = cv.getContext('2d'), W = cv.width, H = cv.height, img = await photoP;
-  const stageEl = sec.querySelector('.story-stage'), file = sec.querySelector('.file'), steps = [...sec.querySelectorAll('.steps li')], bar = sec.querySelector('.story-bar');
-  const src = document.createElement('canvas'); src.width = W; src.height = H; src.getContext('2d').drawImage(img, 0, 0, W, H);
-  const warped = document.createElement('canvas'); warped.width = W; warped.height = H; const wg = warped.getContext('2d');
-  // Selection: a loose lasso around the main peak
-  const sel = [[0.24,0.62],[0.33,0.42],[0.42,0.24],[0.5,0.14],[0.58,0.22],[0.68,0.4],[0.78,0.6],[0.62,0.7],[0.4,0.7]].map(([x, y]) => [x * W, y * H]);
-  const path = () => { sel.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); };
-  let lastWarp = -1, raf = 0, dash = 0;
-  const draw = () => {
-    raf = 0;
-    const r = sec.getBoundingClientRect(), p = calm ? 1 : clamp(-r.top / Math.max(1, r.height - innerHeight), 0, 1);
-    const ph = p * 5, step = Math.min(4, Math.floor(ph)), t = (k) => ease(ph - k);
-    steps.forEach((li, i) => li.classList.toggle('on', i === step));
-    bar.style.setProperty('--p', `${p * 100}%`);
-    // reshape: lift the peak with a smooth vertical bulge, drawn in strips
-    const wv = t(1);
-    if (Math.abs(wv - lastWarp) > 0.002) {
-      lastWarp = wv; wg.clearRect(0, 0, W, H);
-      const cx = 0.5 * W, cy = 0.36 * H + 40, R = 0.3 * W;
-      for (let x = 0; x < W; x += 3) {
-        const lift = 60 * wv * Math.exp(-(((x - cx) / R) ** 2) * 2);
-        wg.drawImage(src, x, 0, 3, cy, x, 0, 3, cy - lift);
-        wg.drawImage(src, x, cy, 3, H - cy, x, cy - lift, 3, H - cy + lift);
-      }
-    }
-    // filter: a warm dusty grade fades in
-    const f = t(2);
-    g.filter = f ? `sepia(${0.45 * f}) saturate(${1 + 0.35 * f}) contrast(${1 + 0.12 * f}) brightness(${1 - 0.04 * f})` : 'none';
-    g.drawImage(warped, 0, 0); g.filter = 'none';
-    if (f) { const vg = g.createRadialGradient(W / 2, H / 2, H * 0.35, W / 2, H / 2, W * 0.7); vg.addColorStop(0, 'rgb(0 0 0/0)'); vg.addColorStop(1, `rgb(20 8 0/${0.55 * f})`); g.fillStyle = vg; g.fillRect(0, 0, W, H); }
-    // selection: dim outside and march the ants; it lets go once the filter starts
-    const s = t(0) * (1 - t(2));
-    if (s > 0) {
-      g.save(); g.fillStyle = `rgb(0 0 0/${0.45 * s})`; g.beginPath(); g.rect(0, 0, W, H); path(); g.fill('evenodd');
-      g.beginPath(); path(); g.globalAlpha = s; g.lineWidth = 3; g.setLineDash([12, 10]);
-      g.strokeStyle = '#000'; g.lineDashOffset = dash; g.stroke(); g.strokeStyle = '#fff'; g.lineDashOffset = dash + 11; g.stroke(); g.restore();
-    }
-    // text on its own layer
-    const tx = t(3);
-    if (tx > 0) {
-      g.save(); g.textAlign = 'center'; g.fillStyle = '#fff'; g.shadowColor = 'rgb(0 0 0/.5)'; g.shadowBlur = 30;
-      g.globalAlpha = tx; g.font = '112px Rye, Georgia, serif'; g.fillText('High Country', W / 2, H * 0.82 + (1 - tx) * 40);
-      g.font = '600 24px Inter, sans-serif'; g.globalAlpha = tx * 0.85; g.fillText('M O N T A N A', W / 2, H * 0.92 + (1 - tx) * 30); g.restore();
-    }
-    // export: the canvas settles back and a file card fills up
-    const ex = t(4);
-    stageEl.style.transform = ex ? `scale(${1 - 0.08 * ex}) translateY(${-10 * ex}px)` : '';
-    file.style.opacity = ex; file.style.transform = `translateY(${(ex - 1) * 20}px)`; file.style.setProperty('--p', `${clamp((ph - 4) * 1.6, 0, 1) * 100}%`);
-    if (!calm && s > 0) dash -= 0.6;
-  };
-  const kick = () => { if (!raf) raf = requestAnimationFrame(draw); };
-  let on = false, antsRaf = 0;
-  const ants = () => { if (!on) return; kick(); antsRaf = requestAnimationFrame(ants); };
-  whenVisible(sec, (v) => { on = v; cancelAnimationFrame(antsRaf); if (v) { kick(); if (!calm) ants(); } });
-  addEventListener('scroll', () => { if (on) kick(); }, { passive: true });
-  addEventListener('resize', kick);
-  kick(); document.fonts.ready.then(() => { lastWarp = -1; kick(); });
+  setTool('brush'); sync(); redraw(true); say('Ready');
 })();
 
 /* Filter lens */
@@ -836,20 +922,127 @@ const hovering = (e) => e.pointerType === 'mouse' || e.buttons;
   set(0.5, 0.5); apply();
 })();
 
-/* Easter egg: type "west" for a halftone western poster. */
+/* Easter egg: type "west" anywhere. A short, harmless "hacker takeover": the page glitches,
+   its text scrambles into code, digital rain pours down, a terminal boots, and the rain
+   collapses into WEST EDIT. Esc or a click skips it; every piece of text is restored exactly. */
 (() => {
-  let buf = '';
-  const toggle = () => {
-    const h = document.documentElement, on = !h.classList.contains('poster');
-    h.classList.toggle('poster', on); h.classList.toggle('poster-in', on && !calm);
-    toast(on ? 'Wanted: good photos. Type west again, or press Esc, to ride home.' : 'Back to the present.');
+  const GLY = 'アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワン$★✦▚▞▖▘▝▗#*+WESTEDIT01';
+  const CODE = '{}[]()<>;=+-*/&|!?$#%@01ABCDEFabcdef';
+  const LINES = ['> connecting to localhost… ok', '> injecting Rust engine… liquify.wasm ok', '> bypassing bloat… 0 MB of Electron found', '> uploading your photos… 0 KB (they stay on your computer)', '> unlocking 18 filters… done', '> access granted'];
+  let run = null, buf = '';
+  let audio = null;
+  const blip = (f, d = 0.06, type = 'square', g = 0.03) => {
+    if (!navigator.userActivation?.hasBeenActive) return;
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      const o = audio.createOscillator(), v = audio.createGain(), t = audio.currentTime;
+      o.type = type; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(Math.max(40, f * 0.5), t + d);
+      v.gain.setValueAtTime(g, t); v.gain.exponentialRampToValueAtTime(0.0001, t + d);
+      o.connect(v).connect(audio.destination); o.start(t); o.stop(t + d + 0.02);
+    } catch { /* no sound, no problem */ }
   };
+
+  function start() {
+    if (run) { run.end(); return; }
+    const root = document.documentElement, dpr = Math.min(2, devicePixelRatio || 1);
+    const box = mk('div', 'hk'); box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Easter egg. Press Escape to close.');
+    const cv = mk('canvas'), term = mk('div', 'hk-term', '<div class="hk-bar"><i></i><i></i><i></i><span>west@edit: ~</span></div><pre></pre>'), skip = mk('span', 'hk-skip', 'Esc to skip');
+    box.append(cv, term, skip); document.body.append(box);
+    const pre = term.querySelector('pre'), g = cv.getContext('2d');
+    let W = 0, H = 0;
+    const size = () => { W = innerWidth; H = innerHeight; cv.width = W * dpr; cv.height = H * dpr; g.setTransform(dpr, 0, 0, dpr, 0, 0); };
+    size(); addEventListener('resize', size);
+
+    // scramble the visible text of the page (originals kept per node, restored exactly)
+    const saved = new Map();
+    const walker = document.createTreeWalker(document.querySelector('main') || document.body, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.nodeValue.trim() && n.parentElement && !n.parentElement.closest('script,style,.hk') ? 1 : 2) });
+    for (let n; (n = walker.nextNode());) { const r = n.parentElement.getBoundingClientRect(); if (r.bottom > -50 && r.top < innerHeight + 50) saved.set(n, n.nodeValue); }
+    const scramble = (k) => saved.forEach((v, n) => { n.nodeValue = [...v].map((ch) => (ch === ' ' || Math.random() > k ? ch : CODE[(Math.random() * CODE.length) | 0])).join(''); });
+    const restoreText = () => saved.forEach((v, n) => { n.nodeValue = v; });
+
+    let raf = 0, t0 = performance.now(), typed = 0, lineAt = 0, done = false, particles = null, shock = -1;
+    const end = () => {
+      if (done) return; done = true; cancelAnimationFrame(raf);
+      restoreText(); root.classList.remove('hk-glitch', 'hk-on'); box.classList.add('out');
+      removeEventListener('resize', size); removeEventListener('keydown', onKey, true); box.removeEventListener('pointerdown', end);
+      setTimeout(() => box.remove(), 400); run = null;
+      toast('Relax. It was only a photo editor showing off. Nothing left your computer.');
+    };
+    const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); end(); } };
+    addEventListener('keydown', onKey, true); box.addEventListener('pointerdown', end);
+    run = { end };
+
+    if (calm) { // a calm, still version
+      box.classList.add('calm'); pre.textContent = LINES.join('\n') + '\n\nWEST EDIT';
+      g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
+      setTimeout(end, 4000); return;
+    }
+
+    root.classList.add('hk-on', 'hk-glitch');
+    const FS = 16, cols = Math.ceil(W / FS), drops = Array.from({ length: cols }, () => ({ y: Math.random() * H * 1.2 - H * 0.6, v: 6 + Math.random() * 9 }));
+    const targets = () => { // points that spell WEST EDIT, sampled from text drawn offscreen
+      const o = mk('canvas'), ow = Math.min(W * 0.9, 1100), oh = ow * 0.22; o.width = ow; o.height = oh; const og = o.getContext('2d');
+      og.fillStyle = '#fff'; og.textAlign = 'center'; og.textBaseline = 'middle'; og.font = `${oh * 0.8}px Rye, Georgia, serif`; og.fillText('WEST EDIT', ow / 2, oh / 2);
+      const d = og.getImageData(0, 0, ow, oh).data, pts = [], step = Math.max(6, Math.round(ow / 150));
+      for (let y = 0; y < oh; y += step) for (let x = 0; x < ow; x += step) if (d[(y * ow + x) * 4 + 3] > 128) pts.push([x + (W - ow) / 2, y + (H - oh) / 2]);
+      return pts;
+    };
+    const frame = (now) => {
+      if (done) return; raf = requestAnimationFrame(frame);
+      const t = now - t0;
+      if (t < 900) scramble(Math.min(1, t / 700));
+      if (t > 1100) root.classList.remove('hk-glitch');
+      // rain
+      const rainA = clamp((t - 400) / 600, 0, 1) * (particles ? clamp(1 - (t - 4300) / 500, 0, 1) : 1);
+      g.fillStyle = `rgb(0 0 0/${t < 1000 ? 0.18 : 0.12})`; g.fillRect(0, 0, W, H);
+      g.font = `${FS}px ui-monospace, Consolas, monospace`;
+      if (rainA > 0) for (let i = 0; i < cols; i++) {
+        const d = drops[i]; d.y += d.v;
+        if (d.y > H + 40 && !particles) d.y = Math.random() * -200;
+        const ch = GLY[(Math.random() * GLY.length) | 0];
+        g.fillStyle = `rgb(220 255 230/${rainA})`; g.fillText(ch, i * FS, d.y);
+        g.fillStyle = `rgb(255 170 90/${rainA * 0.55})`; g.fillText(GLY[(Math.random() * GLY.length) | 0], i * FS, d.y - FS);
+      }
+      // terminal
+      if (t > 1000) term.classList.add('on');
+      if (t > 1300 && typed < LINES.length) {
+        const line = LINES[typed], n = Math.floor((t - lineAt) / 22);
+        if (!lineAt) lineAt = t;
+        pre.textContent = LINES.slice(0, typed).join('\n') + (typed ? '\n' : '') + line.slice(0, n);
+        if (n >= line.length + 8) { typed++; lineAt = t; blip(typed === LINES.length ? 880 : 420 + typed * 40); }
+      }
+      // converge into WEST EDIT
+      if (typed >= LINES.length && !particles) {
+        particles = targets().map(([x, y]) => { const c = (Math.random() * cols) | 0; return { x: c * FS, y: drops[c].y, tx: x, ty: y, ch: GLY[(Math.random() * GLY.length) | 0], d: Math.random() * 250 }; });
+        t0p = t; term.classList.add('dim');
+      }
+      if (particles) {
+        const k = (t - t0p);
+        g.save(); g.shadowColor = '#ffb070'; g.shadowBlur = 10; g.font = '11px ui-monospace, Consolas, monospace';
+        for (const p of particles) {
+          const e = ease((k - p.d) / 900); const x = p.x + (p.tx - p.x) * e, y = p.y + (p.ty - p.y) * e;
+          if (Math.random() < 0.04) p.ch = GLY[(Math.random() * GLY.length) | 0];
+          g.fillStyle = e > 0.98 ? '#fff4e0' : '#9dffb5'; g.fillText(p.ch, x - 3, y + 4);
+        }
+        g.restore();
+        if (k > 1400 && shock < 0) { shock = t; blip(160, 0.5, 'sine', 0.06); box.classList.add('flash'); }
+        if (shock > 0) {
+          const s = (t - shock) / 700, r = ease(s) * Math.hypot(W, H) * 0.7;
+          if (s < 1) { g.strokeStyle = `rgb(255 220 180/${1 - s})`; g.lineWidth = 6 * (1 - s) + 1; g.beginPath(); g.arc(W / 2, H / 2, r, 0, 7); g.stroke(); }
+          if (t - shock > 1300) end();
+        }
+      }
+    };
+    let t0p = 0;
+    blip(120, 0.25, 'sawtooth', 0.025);
+    raf = requestAnimationFrame(frame);
+  }
+
   addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable) return;
-    if (e.key === 'Escape' && document.documentElement.classList.contains('poster')) { toggle(); return; }
     if (e.key.length !== 1) return;
     buf = (buf + e.key.toLowerCase()).slice(-4);
-    if (buf === 'west') { buf = ''; toggle(); }
+    if (buf === 'west') { buf = ''; if (run) run.end(); setTimeout(start, run ? 450 : 0); }
   });
 })();
 
@@ -980,19 +1173,29 @@ const hovering = (e) => e.pointerType === 'mouse' || e.buttons;
     gif: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M7 4v16M17 4v16"/>',
     video: '<path d="m16 13 6 4V7l-6 4"/><rect x="2" y="6" width="14" height="12" rx="2"/>',
   };
-  const cur = mk('div', 'cur', `<i class="cur-ring"><svg viewBox="0 0 24 24"></svg></i><i class="cur-dot"></i>`);
+  const cur = mk('div', 'cur', `<i class="cur-ring"><b><svg viewBox="0 0 24 24"></svg></b></i><i class="cur-dot"></i>`);
   cur.setAttribute('aria-hidden', 'true'); document.body.append(cur);
-  const ring = cur.firstChild, dot = cur.lastChild, svg = ring.firstChild;
+  const ring = cur.firstChild, dot = cur.lastChild, svg = ring.querySelector("svg");
   let x = -100, y = -100, rx = -100, ry = -100, raf = 0, icon = '';
   document.documentElement.classList.add('cc');
+  // The dot is always exactly at the pointer; the ring trails by a hair. Position comes from every
+  // pointer event (move, down, up, captured drags) and from native drag events, which otherwise
+  // freeze pointer events mid-drag and made the cursor jump on release.
   const frame = () => {
-    raf = 0; rx += (x - rx) * 0.45; ry += (y - ry) * 0.45;
-    ring.style.transform = `translate(${rx.toFixed(1)}px,${ry.toFixed(1)}px)`; dot.style.transform = `translate(${x}px,${y}px)`;
-    if (Math.abs(x - rx) + Math.abs(y - ry) > 0.2) raf = requestAnimationFrame(frame);
+    raf = 0; rx += (x - rx) * 0.6; ry += (y - ry) * 0.6;
+    if (Math.abs(x - rx) + Math.abs(y - ry) < 0.3) { rx = x; ry = y; }
+    ring.style.transform = `translate3d(${rx.toFixed(1)}px,${ry.toFixed(1)}px,0)`; dot.style.transform = `translate3d(${x}px,${y}px,0)`;
+    if (rx !== x || ry !== y) raf = requestAnimationFrame(frame);
   };
-  addEventListener('pointermove', (e) => { if (e.pointerType !== 'mouse') return; x = e.clientX; y = e.clientY; cur.classList.remove('gone'); if (!raf) raf = requestAnimationFrame(frame); }, { passive: true });
+  const track = (e) => {
+    if (e.pointerType && e.pointerType !== 'mouse') return;
+    if (!e.clientX && !e.clientY) return; // synthetic or end-of-drag events report 0,0
+    x = e.clientX; y = e.clientY; dot.style.transform = `translate3d(${x}px,${y}px,0)`;
+    cur.classList.remove('gone'); if (!raf) raf = requestAnimationFrame(frame);
+  };
+  ['pointermove', 'pointerdown', 'pointerup', 'pointerrawupdate', 'dragover', 'drag'].forEach((n) => addEventListener(n, track, { passive: true, capture: true }));
+  addEventListener('dragstart', (e) => { if (e.target.closest?.('img, canvas')) e.preventDefault(); }, true);
   document.addEventListener('pointerleave', () => cur.classList.add('gone'));
-  addEventListener('pointerdown', () => cur.classList.add('down')); addEventListener('pointerup', () => cur.classList.remove('down'));
   document.addEventListener('pointerover', (e) => {
     const t = e.target;
     const hide = t.closest('#ed, .ed-stage .split');
@@ -1041,13 +1244,24 @@ const hovering = (e) => e.pointerType === 'mouse' || e.buttons;
 })();
 
 
-/* Download button picks the right installer when a release exists */
-fetch('https://api.github.com/repos/D1egs/west-edit/releases/latest').then((r) => r.ok ? r.json() : null).then((rel) => {
-  if (!rel) return;
-  const ua = navigator.userAgent, os = /Mac/.test(ua) ? 'mac' : /Linux|X11/.test(ua) && !/Android/.test(ua) ? 'linux' : 'win';
-  const pick = { win: /x64-setup\.exe$/, mac: /aarch64\.dmg$/, linux: /amd64\.AppImage$/ }[os];
-  const a = rel.assets.find((x) => pick.test(x.name));
-  const label = { win: 'Download for Windows', mac: 'Download for macOS', linux: 'Download for Linux' }[os];
-  document.querySelectorAll('[data-dl]').forEach((el) => { if (a) el.href = a.browser_download_url; const t = el.querySelector('[data-dltext]'); if (t) t.textContent = label; });
-  document.querySelectorAll('[data-ver]').forEach((el) => { el.textContent = rel.tag_name; });
-}).catch(() => {});
+/* Download: pick the visitor's platform, link its installer, and highlight it in the list. */
+(() => {
+  const ua = navigator.userAgent, os = /Android|iPhone|iPad/.test(ua) ? '' : /Mac/.test(ua) ? 'mac' : /Linux|X11|CrOS/.test(ua) ? 'linux' : /Win/.test(ua) ? 'win' : '';
+  const NAME = { win: 'Windows', mac: 'macOS', linux: 'Linux' };
+  const FILE = { win: /x64-setup\.exe$/, mac: /aarch64\.dmg$/, linux: /amd64\.AppImage$/ };
+  const BASE = 'https://github.com/D1egs/west-edit/releases/download/v0.3.0/';
+  const KNOWN = { win: 'West.Edit_0.3.0_x64-setup.exe', mac: 'West.Edit_0.3.0_aarch64.dmg', linux: 'West.Edit_0.3.0_amd64.AppImage' };
+  const set = (href, ver) => {
+    document.querySelectorAll('[data-dl]').forEach((el) => { if (href) el.href = href; const t = el.querySelector('[data-dltext]'); if (t && os) t.textContent = `Download for ${NAME[os]}`; });
+    if (ver) document.querySelectorAll('[data-ver]').forEach((el) => { el.textContent = ver; });
+  };
+  document.querySelectorAll('.dl-grid [data-os]').forEach((el) => el.classList.toggle('mine', el.dataset.os === os));
+  const note = document.querySelector('[data-dlnote]');
+  if (note) note.textContent = os ? `We picked the ${NAME[os]} build for you. Other platforms are below.` : 'West Edit runs on Windows, macOS and Linux desktops. Pick your platform below.';
+  if (os) set(BASE + KNOWN[os]);
+  fetch('https://api.github.com/repos/D1egs/west-edit/releases/latest').then((r) => (r.ok ? r.json() : null)).then((rel) => {
+    if (!rel) return;
+    const a = os && rel.assets.find((x) => FILE[os].test(x.name));
+    set(a ? a.browser_download_url : null, rel.tag_name);
+  }).catch(() => {});
+})();
