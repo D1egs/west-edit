@@ -314,11 +314,10 @@ html.cc,html.cc *{cursor:none!important}
 .cur.icon .cur-ring{width:46px;height:46px;margin:-23px}
 .cur.icon .cur-ring svg{opacity:1;scale:1}
 .cur.icon .cur-dot{opacity:0}
-.cur.link .cur-ring{width:56px;height:56px;margin:-28px;background:#fff}
+.cur.link .cur-ring{width:40px;height:40px;margin:-20px;box-shadow:inset 0 0 0 1.5px rgb(255 255 255/.55)}
 .cur.down .cur-ring{scale:.82}
 
 /* magnetic buttons, scroll lean */
-.mag{transition:translate .45s var(--ease),transform .15s,background .15s,box-shadow .15s,border-color .15s}
 .shot img,.ws-view,.ba-in,#story-cv{transform:skewY(calc(var(--sv,0)*1deg)) scale(calc(1 + var(--sv,0)*var(--sv,0)*.002));transform-origin:50% 50%}
 
 @media (max-width:900px){

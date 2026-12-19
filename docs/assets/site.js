@@ -973,7 +973,7 @@ const hovering = (e) => e.pointerType === 'mouse' || e.buttons;
   let x = -100, y = -100, rx = -100, ry = -100, raf = 0, icon = '';
   document.documentElement.classList.add('cc');
   const frame = () => {
-    raf = 0; rx += (x - rx) * 0.22; ry += (y - ry) * 0.22;
+    raf = 0; rx += (x - rx) * 0.45; ry += (y - ry) * 0.45;
     ring.style.transform = `translate(${rx.toFixed(1)}px,${ry.toFixed(1)}px)`; dot.style.transform = `translate(${x}px,${y}px)`;
     if (Math.abs(x - rx) + Math.abs(y - ry) > 0.2) raf = requestAnimationFrame(frame);
   };
@@ -988,16 +988,6 @@ const hovering = (e) => e.pointerType === 'mouse' || e.buttons;
     const name = hide || link ? '' : pad ? pad.closest('.card').dataset.fx : card ? 'grab' : t.closest('#everything .grid.knocked') ? 'grab' : sec?.dataset.cur || '';
     cur.classList.toggle('hide', !!hide); cur.classList.toggle('link', !!link); cur.classList.toggle('icon', !!name);
     if (name !== icon) { icon = name; svg.innerHTML = I[name] || ''; }
-  });
-})();
-
-/* Magnetic buttons */
-(() => {
-  if (calm || !matchMedia('(hover:hover)').matches) return;
-  document.querySelectorAll('.btn, .ghost, #knock').forEach((el) => {
-    el.classList.add('mag');
-    el.addEventListener('pointermove', (e) => { const r = el.getBoundingClientRect(); el.style.translate = `${((e.clientX - r.left) / r.width - 0.5) * 12}px ${((e.clientY - r.top) / r.height - 0.5) * 10}px`; });
-    el.addEventListener('pointerleave', () => { el.style.translate = ''; });
   });
 })();
 
