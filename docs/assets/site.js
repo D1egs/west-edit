@@ -8,7 +8,7 @@ const onScroll = () => nav.classList.toggle('scrolled', scrollY > 8);
 addEventListener('scroll', onScroll, { passive: true }); onScroll();
 
 /* Reveal on scroll */
-const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('on'); io.unobserve(e.target); } }), { rootMargin: '0px 0px -10% 0px' });
+const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('on'); io.unobserve(e.target); } }), { rootMargin: '0px 0px -4% 0px' });
 document.querySelectorAll('.reveal').forEach((el) => io.observe(el));
 
 /* Hero: a halftone of a photo, made of dots, that you liquify with the cursor.
@@ -584,7 +584,7 @@ const hovering = (e) => e.pointerType === 'mouse' || e.buttons;
     soft: { blur: 1.6, brightness: 8, contrast: -8, vignette: -15 },
   };
   const CSSF = { golden: 'sepia(.35) saturate(1.5) brightness(1.08)', noir: 'grayscale(1) contrast(1.35)', dust: 'sepia(.6) contrast(.9) brightness(1.05)', frost: 'hue-rotate(-12deg) saturate(.7) brightness(1.1)', soft: 'blur(1px) brightness(1.05)' };
-  let tool = eng ? 'liquify' : 'brush', look = 'none', color = '#f4e9d8', size = 70, comparing = false, splitX = 0.5, raf = 0, refilter = true;
+  let tool = 'brush', look = 'none', color = '#f4e9d8', size = 70, comparing = false, splitX = 0.5, raf = 0, refilter = true;
   const out = new ImageData(W, H), tmp = document.createElement('canvas'); tmp.width = W; tmp.height = H; const tctx = tmp.getContext('2d');
   const render = () => {
     raf = 0;

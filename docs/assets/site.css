@@ -305,7 +305,9 @@ html.poster.poster-in main{animation:stamp .6s var(--ease)}
 /* custom cursor */
 html.cc,html.cc *{cursor:none!important}
 .cur{position:fixed;left:0;top:0;z-index:60;pointer-events:none;mix-blend-mode:difference;transition:opacity .2s}
-.cur.gone,.cur.hide{opacity:0}
+.cur.gone{opacity:0}
+/* over the mini editor only the dot stays: the editor draws its own brush-size ring */
+.cur.hide .cur-ring{opacity:0}.cur.hide .cur-dot{opacity:1}
 .cur-dot{position:absolute;left:0;top:0;width:6px;height:6px;margin:-3px;border-radius:50%;background:#fff}
 .cur-ring{position:absolute;left:0;top:0;width:32px;height:32px;margin:-16px;border-radius:50%;box-shadow:inset 0 0 0 1.5px #fff;display:grid;place-items:center;transition:width .35s var(--ease),height .35s var(--ease),margin .35s var(--ease),background .25s,scale .2s}
 .cur-ring svg{width:18px;height:18px;fill:none;stroke:#fff;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;opacity:0;scale:.5;transition:opacity .2s,scale .35s var(--ease)}
