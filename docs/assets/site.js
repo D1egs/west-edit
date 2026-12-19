@@ -1009,7 +1009,7 @@ const hovering = (e) => e.pointerType === 'mouse' || e.buttons;
   addEventListener('scroll', () => { if (!raf) raf = requestAnimationFrame(tick); }, { passive: true });
 })();
 
-/* Headings decode as they come into view; numbers count up. */
+/* Headings decode once, the first time they come into view; numbers count up. */
 (() => {
   if (calm) return;
   const GLYPHS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ$#*+%&';
@@ -1026,7 +1026,7 @@ const hovering = (e) => e.pointerType === 'mouse' || e.buttons;
     requestAnimationFrame(step);
   };
   const seen = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { scramble(e.target); seen.unobserve(e.target); } }), { rootMargin: '0px 0px -15% 0px' });
-  document.querySelectorAll('main h2').forEach((h) => { seen.observe(h); h.addEventListener('pointerenter', () => scramble(h)); });
+  document.querySelectorAll('main h2').forEach((h) => seen.observe(h));
   const count = new IntersectionObserver((es) => es.forEach((e) => {
     if (!e.isIntersecting) return; count.unobserve(e.target);
     const el = e.target, m = el.textContent.match(/^([\d.]+)(.*)$/); if (!m) return;
