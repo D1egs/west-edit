@@ -922,15 +922,17 @@ const scene = photoP.then((img) => {
   set(0.5, 0.5); apply();
 })();
 
-/* Easter egg: type "west" anywhere. A short, harmless "hacker takeover": the page glitches,
-   its text scrambles into code, digital rain pours down, a terminal boots, and the rain
-   collapses into WEST EDIT. Esc or a click skips it; every piece of text is restored exactly. */
+/* Easter egg: type "west" anywhere. A short, harmless heist movie: the page glitches and its
+   text turns to code, digital rain pours, a terminal breaks in while a radar traces the network,
+   the rain collapses into WEST EDIT, the camera flies through the title into a full-screen
+   West Edit that boots and edits a photo by itself, then pulls back out and lands on the page's
+   own editor. Esc or a click skips to that end state. All page text is restored exactly. */
 (() => {
   const GLY = 'アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワン$★✦▚▞▖▘▝▗#*+WESTEDIT01';
   const CODE = '{}[]()<>;=+-*/&|!?$#%@01ABCDEFabcdef';
-  const LINES = ['> connecting to localhost… ok', '> injecting Rust engine… liquify.wasm ok', '> bypassing bloat… 0 MB of Electron found', '> uploading your photos… 0 KB (they stay on your computer)', '> unlocking 18 filters… done', '> access granted'];
-  let run = null, buf = '';
-  let audio = null;
+  const LINES = ['> connecting to localhost… ok', '> injecting Rust engine… liquify.wasm ok', '> bypassing bloat… 0 MB of Electron found', '> uploading your photos… 0 KB (they stay on your computer)', '> unlocking 18 filters… done'];
+  const FACTS = ['installer      1.6 MB', 'cold start     0.3 s', 'engine         Rust → wasm', 'filters        18', 'face mesh      21 points', 'telemetry      none', 'account        none', 'licence        MIT', 'workspaces     image · gif · video', 'gif encoder    rust, per-frame palettes', 'video export   h.264 + aac', 'liquify        lossless restore', 'undo           every step', 'platforms      win · mac · linux', 'web view       system (no chromium)'];
+  let run = null, buf = '', audio = null;
   const blip = (f, d = 0.06, type = 'square', g = 0.03) => {
     if (!navigator.userActivation?.hasBeenActive) return;
     try {
@@ -939,101 +941,192 @@ const scene = photoP.then((img) => {
       o.type = type; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(Math.max(40, f * 0.5), t + d);
       v.gain.setValueAtTime(g, t); v.gain.exponentialRampToValueAtTime(0.0001, t + d);
       o.connect(v).connect(audio.destination); o.start(t); o.stop(t + d + 0.02);
-    } catch { /* no sound, no problem */ }
+    } catch { /* silent */ }
   };
+  const ease2 = (t) => { t = clamp(t, 0, 1); return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; };
 
   function start() {
     if (run) { run.end(); return; }
-    const root = document.documentElement, dpr = Math.min(2, devicePixelRatio || 1);
-    const box = mk('div', 'hk'); box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Easter egg. Press Escape to close.');
-    const cv = mk('canvas'), term = mk('div', 'hk-term', '<div class="hk-bar"><i></i><i></i><i></i><span>west@edit: ~</span></div><pre></pre>'), skip = mk('span', 'hk-skip', 'Esc to skip');
-    box.append(cv, term, skip); document.body.append(box);
+    const root = document.documentElement, dpr = Math.min(2, devicePixelRatio || 1), realApp = document.getElementById('app');
+    const box = mk('div', 'hk'); box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Easter egg. Press Escape to skip.');
+    const cv = mk('canvas'), term = mk('div', 'hk-term', '<div class="hk-bar"><i></i><i></i><i></i><span>west@edit: ~</span></div><pre></pre>');
+    const facts = mk('div', 'hk-facts', `<pre>${FACTS.concat(FACTS).join('\n')}</pre>`), skip = mk('span', 'hk-skip', 'Esc to skip');
+    box.append(cv, facts, term, skip); document.body.append(box);
     const pre = term.querySelector('pre'), g = cv.getContext('2d');
     let W = 0, H = 0;
     const size = () => { W = innerWidth; H = innerHeight; cv.width = W * dpr; cv.height = H * dpr; g.setTransform(dpr, 0, 0, dpr, 0, 0); };
     size(); addEventListener('resize', size);
 
-    // scramble the visible text of the page (originals kept per node, restored exactly)
     const saved = new Map();
     const walker = document.createTreeWalker(document.querySelector('main') || document.body, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.nodeValue.trim() && n.parentElement && !n.parentElement.closest('script,style,.hk') ? 1 : 2) });
     for (let n; (n = walker.nextNode());) { const r = n.parentElement.getBoundingClientRect(); if (r.bottom > -50 && r.top < innerHeight + 50) saved.set(n, n.nodeValue); }
     const scramble = (k) => saved.forEach((v, n) => { n.nodeValue = [...v].map((ch) => (ch === ' ' || Math.random() > k ? ch : CODE[(Math.random() * CODE.length) | 0])).join(''); });
     const restoreText = () => saved.forEach((v, n) => { n.nodeValue = v; });
 
-    let raf = 0, t0 = performance.now(), typed = 0, lineAt = 0, done = false, particles = null, shock = -1;
-    const end = () => {
+    let raf = 0, done = false, clone = null;
+    const toEditor = () => { if (realApp) scrollTo({ top: realApp.getBoundingClientRect().top + scrollY - Math.max(72, (innerHeight - realApp.offsetHeight) / 2), behavior: 'instant' }); };
+    const end = (skipped) => {
       if (done) return; done = true; cancelAnimationFrame(raf);
-      restoreText(); root.classList.remove('hk-glitch', 'hk-on'); box.classList.add('out');
-      removeEventListener('resize', size); removeEventListener('keydown', onKey, true); box.removeEventListener('pointerdown', end);
-      setTimeout(() => box.remove(), 400); run = null;
+      restoreText(); root.classList.remove('hk-glitch', 'hk-on');
+      if (skipped !== false) toEditor();
+      box.classList.add('out'); clone?.classList.add('out');
+      removeEventListener('resize', size); removeEventListener('keydown', onKey, true);
+      setTimeout(() => { box.remove(); clone?.remove(); }, 400); run = null;
       toast('Relax. It was only a photo editor showing off. Nothing left your computer.');
     };
     const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); end(); } };
-    addEventListener('keydown', onKey, true); box.addEventListener('pointerdown', end);
+    addEventListener('keydown', onKey, true); box.addEventListener('pointerdown', () => end());
     run = { end };
 
-    if (calm) { // a calm, still version
-      box.classList.add('calm'); pre.textContent = LINES.join('\n') + '\n\nWEST EDIT';
-      g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
-      setTimeout(end, 4000); return;
+    if (calm) { // calm, still version: the boot text and the title, then straight to the editor
+      box.classList.add('calm'); pre.textContent = LINES.join('\n') + '\n> access granted\n\nWEST EDIT';
+      g.fillStyle = '#000'; g.fillRect(0, 0, W, H); setTimeout(() => end(), 4000); return;
     }
 
     root.classList.add('hk-on', 'hk-glitch');
-    const FS = 16, cols = Math.ceil(W / FS), drops = Array.from({ length: cols }, () => ({ y: Math.random() * H * 1.2 - H * 0.6, v: 6 + Math.random() * 9 }));
-    const targets = () => { // points that spell WEST EDIT, sampled from text drawn offscreen
-      const o = mk('canvas'), ow = Math.min(W * 0.9, 1100), oh = ow * 0.22; o.width = ow; o.height = oh; const og = o.getContext('2d');
+    const FS = 16, cols = Math.ceil(W / FS) + 1, drops = Array.from({ length: cols }, () => ({ y: Math.random() * H * 1.2 - H * 0.6, v: 6 + Math.random() * 9 }));
+    // a dotted "world" for the network trace: noise-shaped continents in an ellipse
+    const map = []; for (let i = 0; i < 900; i++) { const a = Math.random() * 6.283, r = Math.sqrt(Math.random()); const x = Math.cos(a) * r, y = Math.sin(a) * r * 0.55; if (Math.sin(x * 7 + 1.3) + Math.cos(y * 11 - x * 3) + Math.sin((x + y) * 5) > 0.4) map.push([x, y]); }
+    const hops = [[-0.62, -0.1], [-0.3, -0.22], [0.05, -0.05], [0.32, -0.25], [0.55, 0.05], [0.2, 0.22]];
+    const targets = () => {
+      const o = mk('canvas'), ow = Math.min(W * 0.9, 1100), oh = Math.round(ow * 0.22); o.width = ow; o.height = oh; const og = o.getContext('2d');
       og.fillStyle = '#fff'; og.textAlign = 'center'; og.textBaseline = 'middle'; og.font = `${oh * 0.8}px Rye, Georgia, serif`; og.fillText('WEST EDIT', ow / 2, oh / 2);
       const d = og.getImageData(0, 0, ow, oh).data, pts = [], step = Math.max(6, Math.round(ow / 150));
       for (let y = 0; y < oh; y += step) for (let x = 0; x < ow; x += step) if (d[(y * ow + x) * 4 + 3] > 128) pts.push([x + (W - ow) / 2, y + (H - oh) / 2]);
       return pts;
     };
+
+    // the full-screen app: a copy of the page's own editor that boots and edits by itself
+    const app = { phase: -1 };
+    const buildApp = () => {
+      if (!realApp) return;
+      clone = realApp.cloneNode(true); clone.removeAttribute('id'); clone.querySelectorAll('[id]').forEach((e) => e.removeAttribute('id'));
+      clone.classList.remove('reveal'); clone.classList.add('hk-app', 'boot'); clone.setAttribute('aria-hidden', 'true');
+      clone.querySelectorAll('.ed-cursor,.ed-text,.split').forEach((e) => e.remove());
+      clone.querySelector('.st-msg').textContent = 'Booting';
+      const r = realApp.getBoundingClientRect();
+      Object.assign(clone.style, { width: `${r.width}px`, height: `${r.height}px` });
+      document.body.append(clone); clone.addEventListener('pointerdown', () => end());
+      const c = clone.querySelector('canvas'), cg = c.getContext('2d'); cg.fillStyle = '#000'; cg.fillRect(0, 0, c.width, c.height);
+      Object.assign(app, { c, cg, w: c.width, h: c.height });
+      photoP.then((im) => { const t = mk('canvas'); t.width = app.w; t.height = app.h; const tg = t.getContext('2d', { willReadFrequently: true }); tg.drawImage(im, 0, 0, app.w, app.h); app.photo = t; app.data = tg.getImageData(0, 0, app.w, app.h); });
+      engine.then((e) => { app.eng = e; });
+    };
+    const fill = () => { // camera: scale the app copy so it fills the screen, centred
+      const w = parseFloat(clone.style.width), h = parseFloat(clone.style.height), s = Math.min(W * 0.94 / w, H * 0.9 / h);
+      return { s, x: (W - w * s) / 2, y: (H - h * s) / 2 };
+    };
+    const tool = (name, msg) => { clone.querySelectorAll('[data-tool]').forEach((b) => b.setAttribute('aria-checked', b.dataset.tool === name)); clone.querySelector('.st-msg').textContent = msg; const h4 = clone.querySelector('.app-opts h4'); if (h4) h4.textContent = msg.split(' ')[0]; };
+    const appFrame = (k) => { // k: ms since the app appeared
+      const { cg, w, h } = app; if (!app.photo) return;
+      if (k < 1700) { const rows = Math.floor(clamp((k - 600) / 1100, 0, 1) * h); cg.fillStyle = '#000'; cg.fillRect(0, 0, w, h); if (rows) { cg.drawImage(app.photo, 0, 0, w, rows, 0, 0, w, rows); cg.fillStyle = 'rgb(160 255 190/.8)'; cg.fillRect(0, rows, w, 2); } if (k > 600 && app.phase < 0) { app.phase = 0; clone.querySelector('.st-msg').textContent = 'Opening high-country.jpg'; } return; }
+      if (app.phase < 1) { app.phase = 1; cg.drawImage(app.photo, 0, 0); tool('brush', 'Brush'); }
+      if (k < 2600) { // brush stroke
+        const p = clamp((k - 1700) / 800, 0, 1), pts = 40; cg.drawImage(app.photo, 0, 0); cg.strokeStyle = '#ff7a2f'; cg.lineWidth = 9; cg.lineCap = 'round'; cg.beginPath();
+        for (let i = 0; i <= pts * p; i++) { const u = i / pts, x = 60 + u * 200, y = 250 - Math.sin(u * Math.PI) * 120; i ? cg.lineTo(x, y) : cg.moveTo(x, y); } cg.stroke();
+        app.base = cg.getImageData(0, 0, w, h); return;
+      }
+      if (k < 3700) { // liquify swirl, by the engine
+        if (app.phase < 2) { app.phase = 2; tool('twirl', 'Twirl'); if (app.eng) app.liq = app.eng.liquify(app.base.data, w, h); }
+        if (app.liq) { const a = k / 120, r = app.liq.dab(380 + Math.cos(a) * 6, 150 + Math.sin(a) * 6, 0, 0, 4, 150, 0.35, 0.25); if (r) cg.putImageData(new ImageData(r.data, r.w, r.h), r.x, r.y); }
+        return;
+      }
+      if (app.phase < 3) { // filter wipe: glow from the engine, revealed left to right
+        app.phase = 3; tool('filters', 'Filters'); const d = cg.getImageData(0, 0, w, h); app.before = mk('canvas'); app.before.width = w; app.before.height = h; app.before.getContext('2d').putImageData(d, 0, 0);
+        if (app.eng) app.eng.adjust(d.data, w, h, { temperature: 40, vibrance: 30, contrast: 12, vignette: -30 }); if (app.eng) app.eng.fx(d.data, w, h, 8, 12, 1.1, 0);
+        app.after = mk('canvas'); app.after.width = w; app.after.height = h; app.after.getContext('2d').putImageData(d, 0, 0); app.liq?.dispose();
+      }
+      const x = Math.round(ease2((k - 3700) / 900) * w); cg.drawImage(app.before, 0, 0); if (x) cg.drawImage(app.after, 0, 0, x, h, 0, 0, x, h); if (x < w) { cg.fillStyle = '#fff'; cg.fillRect(x - 1, 0, 2, h); }
+      if (x >= w && app.phase < 4) { app.phase = 4; clone.querySelector('.st-msg').textContent = 'Glow · warm grade · Rust'; }
+    };
+
+    let t0 = performance.now(), typed = 0, lineAt = 0, particles = null, tc = 0, tShock = -1, tZoom = -1, tApp = -1, tBack = -1, decrypt = -1;
+    const T = { trace: 2600 };
     const frame = (now) => {
       if (done) return; raf = requestAnimationFrame(frame);
       const t = now - t0;
       if (t < 900) scramble(Math.min(1, t / 700));
       if (t > 1100) root.classList.remove('hk-glitch');
-      // rain
-      const rainA = clamp((t - 400) / 600, 0, 1) * (particles ? clamp(1 - (t - 4300) / 500, 0, 1) : 1);
-      g.fillStyle = `rgb(0 0 0/${t < 1000 ? 0.18 : 0.12})`; g.fillRect(0, 0, W, H);
+      // background: fade trail, then digital rain
+      const rainA = clamp((t - 400) / 600, 0, 1) * (particles ? clamp(1 - (t - tc) / 500, 0, 1) : 1);
+      g.fillStyle = `rgb(0 0 0/${t < 1000 ? 0.18 : 0.13})`; g.fillRect(0, 0, W, H);
       g.font = `${FS}px ui-monospace, Consolas, monospace`;
       if (rainA > 0) for (let i = 0; i < cols; i++) {
-        const d = drops[i]; d.y += d.v;
-        if (d.y > H + 40 && !particles) d.y = Math.random() * -200;
-        const ch = GLY[(Math.random() * GLY.length) | 0];
-        g.fillStyle = `rgb(220 255 230/${rainA})`; g.fillText(ch, i * FS, d.y);
+        const d = drops[i]; d.y += d.v; if (d.y > H + 40 && !particles) d.y = Math.random() * -200;
+        g.fillStyle = `rgb(220 255 230/${rainA})`; g.fillText(GLY[(Math.random() * GLY.length) | 0], i * FS, d.y);
         g.fillStyle = `rgb(255 170 90/${rainA * 0.55})`; g.fillText(GLY[(Math.random() * GLY.length) | 0], i * FS, d.y - FS);
       }
-      // terminal
+      // network trace with a radar sweep, behind the terminal
+      const trA = clamp((t - T.trace) / 600, 0, 1) * (particles ? clamp(1 - (t - tc) / 400, 0, 1) : 1);
+      if (trA > 0) {
+        const cx = W * 0.5, cy = H * 0.5, R = Math.min(W * 0.46, H * 0.8);
+        g.save(); g.globalAlpha = trA;
+        g.fillStyle = 'rgb(0 0 0/.55)'; g.fillRect(0, 0, W, H);
+        g.fillStyle = 'rgb(120 255 170/.35)'; for (const [x, y] of map) g.fillRect(cx + x * R - 1, cy + y * R * 1.6 - 1, 2, 2);
+        const sweep = (t - T.trace) / 900;
+        const grd = g.createConicGradient ? g.createConicGradient(sweep, cx, cy) : null;
+        if (grd) { grd.addColorStop(0, 'rgb(120 255 170/.28)'); grd.addColorStop(0.08, 'rgb(120 255 170/0)'); grd.addColorStop(1, 'rgb(120 255 170/0)'); g.fillStyle = grd; g.beginPath(); g.arc(cx, cy, R * 0.75, 0, 7); g.fill(); }
+        g.strokeStyle = 'rgb(120 255 170/.25)'; g.lineWidth = 1; [0.25, 0.5, 0.75].forEach((k) => { g.beginPath(); g.arc(cx, cy, R * k, 0, 7); g.stroke(); });
+        const hp = clamp((t - T.trace - 300) / 2600, 0, 1) * (hops.length - 1);
+        g.strokeStyle = '#ffb070'; g.lineWidth = 2; g.shadowColor = '#ffb070'; g.shadowBlur = 8; g.beginPath();
+        for (let i = 0; i <= Math.floor(hp); i++) { const [x, y] = hops[i]; i ? g.lineTo(cx + x * R, cy + y * R * 1.6) : g.moveTo(cx + x * R, cy + y * R * 1.6); }
+        if (hp < hops.length - 1) { const i = Math.floor(hp), f = hp - i, a = hops[i], b = hops[i + 1]; g.lineTo(cx + (a[0] + (b[0] - a[0]) * f) * R, cy + (a[1] + (b[1] - a[1]) * f) * R * 1.6); }
+        g.stroke(); g.shadowBlur = 0; g.fillStyle = '#fff';
+        hops.forEach(([x, y], i) => { if (i <= hp) { g.beginPath(); g.arc(cx + x * R, cy + y * R * 1.6, 3.5, 0, 7); g.fill(); } });
+        g.restore();
+      }
+      if (t > T.trace) facts.classList.add('on');
+      // terminal: boot lines, then a decrypting bar
       if (t > 1000) term.classList.add('on');
       if (t > 1300 && typed < LINES.length) {
-        const line = LINES[typed], n = Math.floor((t - lineAt) / 22);
         if (!lineAt) lineAt = t;
+        const line = LINES[typed], n = Math.floor((t - lineAt) / 18);
         pre.textContent = LINES.slice(0, typed).join('\n') + (typed ? '\n' : '') + line.slice(0, n);
-        if (n >= line.length + 8) { typed++; lineAt = t; blip(typed === LINES.length ? 880 : 420 + typed * 40); }
+        if (n >= line.length + 10) { typed++; lineAt = t; blip(420 + typed * 40); if (typed === LINES.length) decrypt = t; }
       }
-      // converge into WEST EDIT
-      if (typed >= LINES.length && !particles) {
-        particles = targets().map(([x, y]) => { const c = (Math.random() * cols) | 0; return { x: c * FS, y: drops[c].y, tx: x, ty: y, ch: GLY[(Math.random() * GLY.length) | 0], d: Math.random() * 250 }; });
-        t0p = t; term.classList.add('dim');
+      if (decrypt > 0 && !particles) {
+        const p = clamp((t - decrypt) / 1600, 0, 1), n = 24, f = Math.round(p * n);
+        pre.textContent = LINES.join('\n') + `\n> decrypting west-edit [${'█'.repeat(f)}${'░'.repeat(n - f)}] ${Math.round(p * 100)}%` + (p >= 1 ? '\n> access granted' : '');
+        if (p >= 1 && t - decrypt > 2100) { // converge into WEST EDIT
+          blip(880); facts.classList.remove('on'); term.classList.add('dim'); tc = t;
+          particles = targets().map(([x, y]) => { const c = (Math.random() * cols) | 0; return { x: c * FS, y: drops[c].y, tx: x, ty: y, ch: GLY[(Math.random() * GLY.length) | 0], d: Math.random() * 250 }; });
+        }
       }
       if (particles) {
-        const k = (t - t0p);
-        g.save(); g.shadowColor = '#ffb070'; g.shadowBlur = 10; g.font = '11px ui-monospace, Consolas, monospace';
+        const k = t - tc, zoom = tZoom > 0 ? Math.pow(ease2((t - tZoom) / 1300), 2) * 40 : 0;
+        g.save(); g.translate(W / 2, H / 2); g.scale(1 + zoom, 1 + zoom); g.translate(-W / 2, -H / 2);
+        g.shadowColor = '#ffb070'; g.shadowBlur = 10; g.font = '11px ui-monospace, Consolas, monospace';
         for (const p of particles) {
-          const e = ease((k - p.d) / 900); const x = p.x + (p.tx - p.x) * e, y = p.y + (p.ty - p.y) * e;
+          const e = ease((k - p.d) / 900), x = p.x + (p.tx - p.x) * e, y = p.y + (p.ty - p.y) * e;
           if (Math.random() < 0.04) p.ch = GLY[(Math.random() * GLY.length) | 0];
           g.fillStyle = e > 0.98 ? '#fff4e0' : '#9dffb5'; g.fillText(p.ch, x - 3, y + 4);
         }
         g.restore();
-        if (k > 1400 && shock < 0) { shock = t; blip(160, 0.5, 'sine', 0.06); box.classList.add('flash'); }
-        if (shock > 0) {
-          const s = (t - shock) / 700, r = ease(s) * Math.hypot(W, H) * 0.7;
-          if (s < 1) { g.strokeStyle = `rgb(255 220 180/${1 - s})`; g.lineWidth = 6 * (1 - s) + 1; g.beginPath(); g.arc(W / 2, H / 2, r, 0, 7); g.stroke(); }
-          if (t - shock > 1300) end();
+        if (k > 1400 && tShock < 0) { tShock = t; blip(160, 0.5, 'sine', 0.06); box.classList.add('flash'); restoreText(); }
+        if (tShock > 0) { const s = (t - tShock) / 700; if (s < 1) { g.strokeStyle = `rgb(255 220 180/${1 - s})`; g.lineWidth = 6 * (1 - s) + 1; g.beginPath(); g.arc(W / 2, H / 2, ease(s) * Math.hypot(W, H) * 0.7, 0, 7); g.stroke(); } }
+        if (tShock > 0 && t - tShock > 900 && tZoom < 0) { tZoom = t; blip(90, 1.2, 'sine', 0.05); buildApp(); }
+      }
+      // the portal: the title opens and the app is behind it
+      if (tZoom > 0 && clone) {
+        const z = (t - tZoom) / 1300, f = fill();
+        if (tApp < 0) {
+          const r = Math.max(0, ease2(z) * Math.hypot(W, H) * 0.6);
+          clone.style.clipPath = `circle(${r}px at ${W / 2 - f.x}px ${H / 2 - f.y}px)`; clone.style.transform = `translate(${f.x}px,${f.y}px) scale(${f.s * (1.25 - 0.25 * ease2(z))})`; clone.style.transformOrigin = '0 0';
+          if (z >= 1) { tApp = t; clone.style.clipPath = ''; clone.classList.remove('boot'); toEditor(); }
         }
       }
+      if (tApp > 0) {
+        const k = t - tApp; appFrame(k);
+        if (k > 1000) box.classList.add('clear');
+        if (k > 5000 && tBack < 0) { tBack = t; box.classList.add('pull'); }
+      }
+      if (tBack > 0) { // camera pulls back out and the copy lands on the real editor
+        const p = ease2((t - tBack) / 1500), f = fill(), r = realApp.getBoundingClientRect();
+        const s = f.s + (1 - f.s) * p, x = f.x + (r.left - f.x) * p, y = f.y + (r.top - f.y) * p;
+        clone.style.transform = `translate(${x}px,${y}px) scale(${s})`;
+        if (p >= 1) end(false);
+      }
     };
-    let t0p = 0;
     blip(120, 0.25, 'sawtooth', 0.025);
     raf = requestAnimationFrame(frame);
   }
@@ -1042,42 +1135,10 @@ const scene = photoP.then((img) => {
     if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable) return;
     if (e.key.length !== 1) return;
     buf = (buf + e.key.toLowerCase()).slice(-4);
-    if (buf === 'west') { buf = ''; if (run) run.end(); setTimeout(start, run ? 450 : 0); }
+    if (buf === 'west') { buf = ''; if (run) { run.end(); setTimeout(start, 450); } else start(); }
   });
 })();
 
-
-/* Before and after: the "after" is graded by the Rust engine. The divider has momentum:
-   flick it and it glides, then bumps off the edges. */
-(async () => {
-  const box = document.getElementById('ba'); if (!box) return;
-  const after = box.querySelector('.ba-a'), before = box.querySelector('.ba-b'), knob = box.querySelector('.ba-knob');
-  const img = await photoP, w = 1074, h = 672;
-  [after, before].forEach((c) => { c.width = w; c.height = h; coverDraw(c.getContext('2d'), img, w, h); });
-  const eng = await engine, ag = after.getContext('2d', { willReadFrequently: true });
-  if (eng) {
-    const d = ag.getImageData(0, 0, w, h);
-    eng.adjust(d.data, w, h, { exposure: 0.12, contrast: 16, saturation: 18, vibrance: 26, temperature: 48, tint: 6, vignette: -38 });
-    eng.fx(d.data, w, h, 8, 14, 0.5, 0); // glow
-    ag.putImageData(d, 0, 0);
-    document.querySelector('.ba-note').textContent = 'After: warm grade and glow, run by the Rust engine';
-  } else { ag.filter = 'sepia(.35) saturate(1.5) brightness(1.08)'; ag.drawImage(before, 0, 0); ag.filter = 'none'; }
-  let p = 0.5, v = 0, raf = 0, held = false, last = null;
-  const set = (x) => { p = x; box.style.setProperty('--p', `${p * 100}%`); knob.setAttribute('aria-valuenow', Math.round(p * 100)); };
-  const glide = () => {
-    raf = 0; if (held) return;
-    p += v; v *= 0.93;
-    if (p < 0) { p = 0; v = -v * 0.5; } if (p > 1) { p = 1; v = -v * 0.5; }
-    set(p); if (Math.abs(v) > 0.0004) raf = requestAnimationFrame(glide);
-  };
-  const at = (e) => clamp((e.clientX - box.getBoundingClientRect().left) / box.clientWidth, 0, 1);
-  box.addEventListener('pointerdown', (e) => { if (e.button) return; box.setPointerCapture(e.pointerId); held = true; v = 0; last = { x: at(e), t: performance.now() }; set(last.x); });
-  box.addEventListener('pointermove', (e) => { if (!held) return; const x = at(e), t = performance.now(); v = (x - last.x) / Math.max(8, t - last.t) * 16; last = { x, t }; set(x); });
-  const up = () => { if (!held) return; held = false; if (calm) v = 0; if (performance.now() - last.t > 80) v = 0; if (!raf) raf = requestAnimationFrame(glide); };
-  box.addEventListener('pointerup', up); box.addEventListener('pointercancel', up);
-  knob.addEventListener('keydown', (e) => { const k = { ArrowLeft: -0.05, ArrowRight: 0.05, Home: -1, End: 1 }[e.key]; if (k) { e.preventDefault(); set(clamp(p + k, 0, 1)); } });
-  set(0.5);
-})();
 
 /* Knock it over: a rook slides across in a straight line and bowls the tiles over; then you can throw them. */
 (() => {
