@@ -684,7 +684,7 @@ const scene = photoP.then((img) => {
   const stEng = app.querySelector('.st-eng'), stXY = app.querySelector('.st-xy'), stLayers = app.querySelector('.st-layers'), stMsg = app.querySelector('.st-msg');
   const cursor = mk('div', 'ed-cursor'); stage.append(cursor);
   const img = await photoP;
-  const bctx = mk('canvas'); bctx.width = W; bctx.height = H; const bg = bctx.getContext('2d', { willReadFrequently: true }); bg.drawImage(img, 0, 0, W, H);
+  const bctx = mk('canvas'); bctx.width = W; bctx.height = H; const bg = bctx.getContext('2d', { willReadFrequently: true }); coverDraw(bg, img, W, H);
   const orig = bg.getImageData(0, 0, W, H);
   const origC = mk('canvas'); origC.width = W; origC.height = H; origC.getContext('2d').putImageData(orig, 0, 0);
   const paint = mk('canvas'); paint.width = W; paint.height = H; const pctx = paint.getContext('2d', { willReadFrequently: true });
@@ -696,17 +696,19 @@ const scene = photoP.then((img) => {
   const warped = new ImageData(new Uint8ClampedArray(orig.data), W, H);
   const ADJ = [['exposure', 'Exposure', -1, 1, 0.05], ['contrast', 'Contrast', -60, 60, 1], ['saturation', 'Saturation', -100, 100, 1], ['temperature', 'Temperature', -100, 100, 1]];
   const FILTERS = [[-1, 'None'], [8, 'Glow', 12, 1.2], [6, 'Oil paint', 3, 20], [7, 'Halftone', 6, 45], [10, 'Wave', 6, 50], [16, 'Sepia', 0.8], [3, 'Posterize', 6], [0, 'Motion blur', 0, 14]];
-  const st = { adj: { exposure: 0, contrast: 0, saturation: 0, temperature: 0 }, filter: 0, texts: [], vis: { photo: true, paint: true } };
-  let tool = 'brush', color = '#f4e9d8', size = 40, textSize = 44, comparing = false, splitX = 0.5, raf = 0, refilter = true, nextId = 1;
+  const FP = { 8: [['Radius', 2, 30, 1], ['Intensity', 0, 2, 0.05]], 6: [['Radius', 1, 6, 1], ['Levels', 4, 40, 1]], 7: [['Dot size', 3, 14, 1], ['Angle', 0, 90, 1]], 10: [['Amplitude', 0, 20, 1], ['Wavelength', 10, 120, 1]], 16: [['Amount', 0, 1, 0.05]], 3: [['Levels', 2, 12, 1]], 0: [['Angle', 0, 180, 1], ['Distance', 0, 40, 1]] };
+  const fpInit = () => FILTERS.map((f) => [f[2] || 0, f[3] || 0]);
+  const st = { adj: { exposure: 0, contrast: 0, saturation: 0, temperature: 0 }, filter: 0, fp: fpInit(), texts: [], vis: { photo: true, paint: true } };
+  let tool = 'brush', color = '#f4e9d8', size = 40, strength = 0.8, textSize = 44, comparing = false, splitX = 0.5, raf = 0, refilter = true, nextId = 1;
   const out = new ImageData(W, H), tmp = mk('canvas'); tmp.width = W; tmp.height = H; const tctx = tmp.getContext('2d');
   const say = (m) => { stMsg.textContent = m; };
 
   /* history: whole-state snapshots, capped */
   const undo = [], redo = [];
-  const snap = () => ({ warped: new Uint8ClampedArray(warped.data), paint: pctx.getImageData(0, 0, W, H), adj: { ...st.adj }, filter: st.filter, texts: st.texts.map((t) => ({ ...t })), vis: { ...st.vis } });
+  const snap = () => ({ warped: new Uint8ClampedArray(warped.data), paint: pctx.getImageData(0, 0, W, H), adj: { ...st.adj }, filter: st.filter, fp: st.fp.map((a) => [...a]), texts: st.texts.map((t) => ({ ...t })), vis: { ...st.vis } });
   let cur = snap();
   const commit = (msg) => { undo.push(cur); if (undo.length > 24) undo.shift(); redo.length = 0; cur = snap(); say(msg); sync(); };
-  const restore = (s) => { warped.data.set(s.warped); pctx.putImageData(s.paint, 0, 0); st.adj = { ...s.adj }; st.filter = s.filter; st.texts = s.texts.map((t) => ({ ...t })); st.vis = { ...s.vis }; cur = s; renderTexts(); options(); redraw(true); sync(); };
+  const restore = (s) => { warped.data.set(s.warped); pctx.putImageData(s.paint, 0, 0); st.adj = { ...s.adj }; st.filter = s.filter; st.fp = s.fp.map((a) => [...a]); st.texts = s.texts.map((t) => ({ ...t })); st.vis = { ...s.vis }; cur = s; renderTexts(); options(); redraw(true); sync(); };
   const doUndo = () => { if (!undo.length) return; redo.push(cur); restore(undo.pop()); say('Undo'); };
   const doRedo = () => { if (!redo.length) return; undo.push(cur); restore(redo.pop()); say('Redo'); };
 
@@ -716,7 +718,7 @@ const scene = photoP.then((img) => {
     if (refilter) {
       out.data.set(warped.data);
       const f = FILTERS[st.filter];
-      if (eng && f[0] >= 0) eng.fx(out.data, W, H, f[0], f[2] || 0, f[3] || 0, f[4] || 0);
+      if (eng && f[0] >= 0) eng.fx(out.data, W, H, f[0], st.fp[st.filter][0], st.fp[st.filter][1], 0);
       if (Object.values(st.adj).some(Boolean)) {
         if (eng) eng.adjust(out.data, W, H, st.adj);
       }
@@ -787,20 +789,24 @@ const scene = photoP.then((img) => {
     const name = { brush: 'Brush', eraser: 'Eraser', liquify: 'Liquify', twirl: 'Twirl', adjust: 'Adjustments', filters: 'Filters', text: 'Text' }[tool];
     let h = `<h4>${name}</h4>`;
     if (['brush', 'eraser', 'liquify', 'twirl'].includes(tool)) h += slider('size', 'Size', 8, 140, 1, size);
+    if (tool === 'liquify' || tool === 'twirl') h += slider('strength', 'Strength', 0.1, 1, 0.05, strength);
     if (tool === 'brush') h += `<div class="app-sw" role="radiogroup" aria-label="Colour">${['#f4e9d8', '#ff7a2f', '#4fc3ff', '#111111'].map((c) => `<button type="button" role="radio" aria-checked="${c === color}" style="--c:${c}" data-c="${c}" aria-label="Colour ${c}"></button>`).join('')}</div>`;
     if (tool === 'eraser') h += '<p class="app-hint">Erases paint and restores warped pixels from the original.</p>';
     if (tool === 'liquify') h += '<p class="app-hint">Drag to push pixels.</p>';
     if (tool === 'twirl') h += '<p class="app-hint">Hold or drag to twist.</p>';
     if (tool === 'adjust') h += ADJ.map(([k, l, a, b, s]) => slider(k, l, a, b, s, st.adj[k])).join('') + '<button type="button" class="app-btn" data-act="adj-reset">Reset adjustments</button>';
-    if (tool === 'filters') h += `<div class="app-fl">${FILTERS.map((f, i) => `<button type="button" aria-pressed="${i === st.filter}" data-f="${i}">${f[1]}</button>`).join('')}</div>`;
+    if (tool === 'filters') {
+      h += `<div class="app-fl">${FILTERS.map((f, i) => `<button type="button" aria-pressed="${i === st.filter}" data-f="${i}">${f[1]}</button>`).join('')}</div>`;
+      (FP[FILTERS[st.filter][0]] || []).forEach(([l, a, b, stp], i) => { h += slider(`fp${i}`, l, a, b, stp, st.fp[st.filter][i]); });
+    }
     if (tool === 'text') h += slider('tsize', 'Size', 18, 90, 1, textSize) + `<div class="app-sw" role="radiogroup" aria-label="Text colour">${['#ffffff', '#f4e9d8', '#ff7a2f'].map((c) => `<button type="button" role="radio" aria-checked="${c === color}" style="--c:${c}" data-c="${c}" aria-label="Colour ${c}"></button>`).join('')}</div><p class="app-hint">Click the photo to add text. Drag to move, click to edit.</p>`;
     optsEl.innerHTML = h;
   };
   optsEl.addEventListener('input', (e) => {
     const k = e.target.dataset.k; if (!k) return; const v = +e.target.value; e.target.previousElementSibling.querySelector('b').textContent = v;
-    if (k === 'size') size = v; else if (k === 'tsize') textSize = v; else { st.adj[k] = v; redraw(true); }
+    if (k === 'size') size = v; else if (k === 'tsize') textSize = v; else if (k === 'strength') strength = v; else if (k[0] === 'f' && k[1] === 'p') { st.fp[st.filter][+k[2]] = v; redraw(true); } else { st.adj[k] = v; redraw(true); }
   });
-  optsEl.addEventListener('change', (e) => { const k = e.target.dataset.k; if (k && k in st.adj) commit(`Adjust ${k}`); });
+  optsEl.addEventListener('change', (e) => { const k = e.target.dataset.k; if (k && k in st.adj) commit(`Adjust ${k}`); else if (k?.startsWith('fp')) commit(`${FILTERS[st.filter][1]}: ${e.target.previousElementSibling.firstChild.textContent}`); });
   optsEl.addEventListener('click', (e) => {
     const c = e.target.closest('[data-c]'), f = e.target.closest('[data-f]'), a = e.target.closest('[data-act]');
     if (c) { color = c.dataset.c; options(); }
@@ -834,7 +840,7 @@ const scene = photoP.then((img) => {
     if (!liq) return;
     const n = Math.max(1, Math.ceil(Math.hypot(p.x - prev.x, p.y - prev.y) / 6));
     for (let i = 1; i <= n; i++) {
-      const r = liq.dab(prev.x + (p.x - prev.x) * i / n, prev.y + (p.y - prev.y) * i / n, (p.x - prev.x) / n, (p.y - prev.y) / n, tool === 'twirl' ? 4 : 0, size * 1.6, 0.35, tool === 'twirl' ? 0.2 : 0.8);
+      const r = liq.dab(prev.x + (p.x - prev.x) * i / n, prev.y + (p.y - prev.y) * i / n, (p.x - prev.x) / n, (p.y - prev.y) / n, tool === 'twirl' ? 4 : 0, size * 1.6, 0.35, tool === 'twirl' ? strength * 0.25 : strength);
       if (r) write(r);
     }
     redraw(true);
@@ -871,7 +877,7 @@ const scene = photoP.then((img) => {
   split.addEventListener('pointerdown', (e) => { split.setPointerCapture(e.pointerId); const r = split.getBoundingClientRect(); setSplit((e.clientX - r.left) / r.width); });
   split.addEventListener('pointermove', (e) => { if (e.buttons) { const r = split.getBoundingClientRect(); setSplit((e.clientX - r.left) / r.width); } });
   knob.addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft') setSplit(splitX - 0.05); if (e.key === 'ArrowRight') setSplit(splitX + 0.05); });
-  const resetDoc = () => { warped.data.set(orig.data); pctx.clearRect(0, 0, W, H); Object.keys(st.adj).forEach((k) => { st.adj[k] = 0; }); st.filter = 0; st.texts = []; st.vis = { photo: true, paint: true }; renderTexts(); options(); redraw(true); commit('Reverted to original'); };
+  const resetDoc = () => { warped.data.set(orig.data); pctx.clearRect(0, 0, W, H); Object.keys(st.adj).forEach((k) => { st.adj[k] = 0; }); st.filter = 0; st.fp = fpInit(); st.texts = []; st.vis = { photo: true, paint: true }; renderTexts(); options(); redraw(true); commit('Reverted to original'); };
   const CMD = { undo: doUndo, redo: doRedo, compare: toggleCompare, reset: resetDoc };
   const menus = [...app.querySelectorAll('.app-menu')];
   const closeMenus = () => menus.forEach((m) => { m.lastElementChild.hidden = true; m.firstElementChild.setAttribute('aria-expanded', 'false'); });
@@ -942,7 +948,9 @@ const scene = photoP.then((img) => {
   const FACTS = ['installer      1.6 MB', 'cold start     0.3 s', 'engine         Rust → wasm', 'filters        18', 'face mesh      21 points', 'telemetry      none', 'account        none', 'licence        MIT', 'workspaces     image · gif · video', 'gif encoder    rust, per-frame palettes', 'video export   h.264 + aac', 'liquify        lossless restore', 'undo           every step', 'platforms      win · mac · linux', 'web view       system (no chromium)'];
   const KINE = [['0 MB', 'OF ELECTRON'], ['167 KB', 'RUST ENGINE, IN WEBASSEMBLY'], ['NEVER LEAVE', 'YOUR PHOTOS STAY ON YOUR COMPUTER']];
   // the timeline, in ms
-  const A = { on: 900, term: 1700, trace: 4300, w1: 6600, w2: 7900, w3: 9200, w4: 10500, mosh: 11500, conv: 11700, boom: 12700, off: 14000, on2: 14350, title2: 15400, portal: 16500, app: 16500, back: 22300 };
+  const A = { on: 900, term: 1700, trace: 4300, w1: 6600, w2: 7900, w3: 9200, w4: 10500, mosh: 11500, conv: 11700, boom: 12700, off: 14000, on2: 14350, title2: 15400, portal: 16500, app: 16500, back: 27500 };
+  // inside the app (ms after it starts booting): montage beats, then the hero shot
+  const FIN = { montage: 5000, beat: 650, hero: 8250, fade: 10650, end: 11000 };
   const WHIP = 420;
   let run = null, buf = '';
   const ease2 = (t) => { t = clamp(t, 0, 1); return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; };
@@ -1113,6 +1121,16 @@ const scene = photoP.then((img) => {
         const t = T(at), hp = biq('highpass', 4000), g = gain(0); hp.frequency.setValueAtTime(3500, t); hp.frequency.exponentialRampToValueAtTime(9000, t + 0.9);
         env(g.gain, t, 0.15, 0.025, 0.8); nz(t, t + 1).connect(hp).connect(g); route(g, { wet: 0.4 });
       }),
+      // finale beats
+      stack: q((at) => { [116, 155, 207].forEach((f, i) => { const t = T(at) + i * 0.09, o = osc('sine', f, t, t + 0.4), g = gain(0); o.frequency.exponentialRampToValueAtTime(f * 0.7, t + 0.25); env(g.gain, t, 0.003, 0.2, 0.3); o.connect(g); route(g, { pan: (i - 1) * 0.4, wet: 0.2 }); const n = gain(0); env(n.gain, t, 0.001, 0.05, 0.05); nz(t, t + 0.08).connect(biq('bandpass', 1800 + i * 600, 1)).connect(n); route(n, { pan: (i - 1) * 0.4 }); }); }),
+      ticks: q((at, n = 21) => { for (let i = 0; i < n; i++) { const t = T(at) + i * 0.022, g = gain(0); env(g.gain, t, 0.001, 0.03, 0.03); osc('sine', 1400 + i * 70, t, t + 0.05).connect(g); route(g, { pan: Math.sin(i) * 0.6, wet: 0.15 }); } }),
+      rattle: q((at) => { for (let i = 0; i < 14; i++) { const t = T(at) + i * 0.04, g = gain(0), bp = biq('bandpass', 2600 - i * 80, 2); env(g.gain, t, 0.001, 0.06, 0.025); nz(t, t + 0.04).connect(bp).connect(g); route(g, { pan: i % 2 ? 0.5 : -0.5 }); } }),
+      scrub: q((at, dur = 0.6) => {
+        const t = T(at), end = t + dur, bp = biq('bandpass', 700, 2), g = gain(0), l = osc('sine', 6, t, end), lg = gain(500); l.connect(lg).connect(bp.frequency);
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.08, t + 0.05); g.gain.exponentialRampToValueAtTime(0.0001, end); nz(t, end).connect(bp).connect(g); route(g, { wet: 0.15 });
+        const o = osc('sine', 320, t + dur * 0.6, end), og = gain(0); o.frequency.exponentialRampToValueAtTime(70, end); env(og.gain, t + dur * 0.6, 0.01, 0.05, dur * 0.35); o.connect(og); route(og, {});
+      }),
+      sweep: q((at) => { const t = T(at), bp = biq('bandpass', 1500, 6), g = gain(0); bp.frequency.setValueAtTime(1500, t); bp.frequency.exponentialRampToValueAtTime(7000, t + 0.9); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.05, t + 0.4); g.gain.exponentialRampToValueAtTime(0.0001, t + 1); nz(t, t + 1).connect(bp).connect(g); const pn = route(g, { wet: 0.5 }); if (pn.pan) { pn.pan.setValueAtTime(-0.7, t); pn.pan.linearRampToValueAtTime(0.7, t + 1); } }),
       // landing: a warm D major 9 pad
       resolve: q((at, k = 1) => {
         const t = T(at);
@@ -1250,7 +1268,10 @@ void main(){
     S.riser(A.on2 / 1000 + 0.6, (A.portal - A.on2 - 600) / 1000, 0.07);
     S.whoosh(A.portal / 1000 - 0.1, 1.3, -0.2, 0.2, 0.3);
     S.chime(A.app / 1000 + 0.2); S.brush(A.app / 1000 + 1.7); S.swirl(A.app / 1000 + 2.6, 1.1); S.shimmer(A.app / 1000 + 3.7);
-    S.whoosh(A.back / 1000, 1.4, 0.3, -0.3, 0.12); S.resolve(A.back / 1000 + 0.9);
+    { const a0 = A.app / 1000, m = (FIN.montage) / 1000, b = FIN.beat / 1000;
+      S.stack(a0 + m); S.ticks(a0 + m + b + 0.1); S.rattle(a0 + m + 2 * b); S.scrub(a0 + m + 3 * b + 0.02, 0.6); S.shimmer(a0 + m + 4 * b);
+      S.hit(a0 + FIN.hero / 1000, 1.2); S.sweep(a0 + FIN.hero / 1000 + 0.5); [0.95, 1.25, 1.55].forEach((d) => S.hit(a0 + FIN.hero / 1000 + d, 0.45)); S.resolve(a0 + FIN.hero / 1000 + 0.95, 1.7); }
+    S.whoosh(A.back / 1000, 1.4, 0.3, -0.3, 0.12);
 
     /* ---- scene state ---- */
     const sp = getSprites(), rays = rayImg();
@@ -1404,11 +1425,85 @@ void main(){
       document.body.append(clone); clone.addEventListener('pointerdown', () => end());
       const c = clone.querySelector('canvas'), cg = c.getContext('2d'); cg.fillStyle = '#000'; cg.fillRect(0, 0, c.width, c.height);
       Object.assign(app, { c, cg, w: c.width, h: c.height });
-      photoP.then((im) => { const t = mk('canvas'); t.width = app.w; t.height = app.h; const tg2 = t.getContext('2d', { willReadFrequently: true }); tg2.drawImage(im, 0, 0, app.w, app.h); app.photo = t; });
+      photoP.then((im) => { const t = mk('canvas'); t.width = app.w; t.height = app.h; const tg2 = t.getContext('2d', { willReadFrequently: true }); coverDraw(tg2, im, app.w, app.h); app.photo = t; });
+      loadImg('assets/logo.png').then((im) => { app.logo = im; }).catch(() => {});
       engine.then((e) => { app.eng = e; });
     };
     const fill = () => { const w = parseFloat(clone.style.width), h = parseFloat(clone.style.height), s = Math.min(W * 0.94 / w, H * 0.9 / h); return { s, x: (W - w * s) / 2, y: (H - h * s) / 2 }; };
-    const tool = (name, msg) => { clone.querySelectorAll('[data-tool]').forEach((b) => b.setAttribute('aria-checked', b.dataset.tool === name)); clone.querySelector('.st-msg').textContent = msg; const h4 = clone.querySelector('.app-opts h4'); if (h4) h4.textContent = msg.split(' ')[0]; };
+    const sl = (l, v, a = 0, b = 100) => `<label class="app-sl"><span>${l}<b>${v}</b></span><input type="range" min="${a}" max="${b}" value="${v}" tabindex="-1" /></label>`;
+    const OPTS = {
+      brush: `<h4>Brush</h4>${sl('Size', 40, 8, 140)}<div class="app-sw">${['#f4e9d8', '#ff7a2f', '#4fc3ff', '#111111'].map((c) => `<button type="button" tabindex="-1" aria-checked="${c === '#ff7a2f'}" style="--c:${c}"></button>`).join('')}</div>`,
+      twirl: `<h4>Twirl</h4>${sl('Size', 96, 8, 140)}${sl('Strength', 0.8, 0, 1)}`,
+      filters: `<h4>Filters</h4><div class="app-fl">${['None', 'Glow', 'Oil paint', 'Halftone', 'Wave', 'Sepia', 'Posterize', 'Motion blur'].map((f) => `<button type="button" tabindex="-1" aria-pressed="${f === 'Glow'}">${f}</button>`).join('')}</div>${sl('Radius', 12, 2, 30)}${sl('Intensity', 1.1, 0, 2)}`,
+    };
+    const tool = (name, msg, opts) => { clone.querySelectorAll('[data-tool]').forEach((b) => b.setAttribute('aria-checked', b.dataset.tool === name)); clone.querySelector('.st-msg').textContent = msg; const o = clone.querySelector('.app-opts'); if (o) o.innerHTML = opts ?? OPTS[name] ?? ''; };
+    /* the finale, inside the app window: a montage of real features, then the hero shot */
+    const pill = (txt) => { const { cg } = app; cg.font = '600 13px Inter, sans-serif'; const tw = cg.measureText(txt).width; cg.fillStyle = 'rgb(0 0 0/.65)'; cg.beginPath(); if (cg.roundRect) cg.roundRect(14, app.h - 40, tw + 24, 26, 13); else cg.rect(14, app.h - 40, tw + 24, 26); cg.fill(); cg.fillStyle = '#fff'; cg.fillText(txt, 26, app.h - 22); };
+    const thumbs = () => {
+      if (app.thumbs) return app.thumbs;
+      app.thumbs = [[8, 'Glow', 12, 1.2], [6, 'Oil paint', 3, 20], [7, 'Halftone', 6, 45], [10, 'Wave', 6, 50], [16, 'Sepia', 0.8, 0], [3, 'Posterize', 6, 0]].map(([kind, name, a, b]) => {
+        const c = mk('canvas'); c.width = 160; c.height = 100; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(app.photo, 0, 0, 160, 100);
+        if (app.eng) { const d = x.getImageData(0, 0, 160, 100); app.eng.fx(d.data, 160, 100, kind, a, b, 0); x.putImageData(d, 0, 0); }
+        return { c, name };
+      });
+      return app.thumbs;
+    };
+    const FACE = (() => { const p = []; for (let i = 0; i < 9; i++) { const a = Math.PI * (0.05 + 0.9 * i / 8); p.push([Math.cos(a) * 0.36, 0.05 + Math.sin(a) * 0.42]); }
+      return p.concat([[-0.2, -0.18], [-0.08, -0.18], [0.08, -0.18], [0.2, -0.18], [-0.15, -0.06], [0.15, -0.06], [-0.06, -0.06], [0.06, -0.06], [0, 0.08], [-0.1, 0.22], [0.1, 0.22], [0, 0.26]]); })();
+    const finale = (k) => {
+      const { cg, w, h } = app, m = k - FIN.montage;
+      if (k < FIN.hero) {
+        const i = Math.floor(m / FIN.beat), p = (m % FIN.beat) / FIN.beat, e = backOut(clamp(p * 2.2, 0, 1));
+        if (app.beat !== i) { app.beat = i; tool(['brush', 'twirl', 'liquify', 'adjust', 'filters'][i] || 'filters', ['Layers', 'Face sculpt', 'GIF workspace', 'Video workspace', 'Filter gallery'][i], `<h4>${['Layers', 'Face sculpt', 'GIF', 'Video', 'Filter gallery'][i]}</h4><p class="app-hint">${['Paint, photo and text layers, each with its own visibility.', '21 points on a moving-least-squares warp. You place them.', 'Frames with per-frame palettes, encoded in Rust.', 'Timeline export to H.264 with AAC audio.', '18 filters, written in Rust.'][i]}</p>`); }
+        cg.fillStyle = '#060606'; cg.fillRect(0, 0, w, h);
+        if (i === 0) { // layers fan out in 3D
+          const L = [[app.photo, 'Photo'], [app.final, 'Paint'], [app.photo, 'Text']];
+          L.forEach(([im, name], j) => {
+            const off = (j - 1) * 70 * e; cg.save(); cg.setTransform(0.62, 0.2, -0.62, 0.2, w / 2, h / 2 - off); cg.globalAlpha = j === 2 ? 0.55 : 1;
+            if (j === 2) { cg.fillStyle = 'rgb(255 255 255/.06)'; cg.fillRect(-w / 2, -h / 2, w, h); cg.font = '64px Rye, Georgia, serif'; cg.fillStyle = '#fff'; cg.textAlign = 'center'; cg.fillText('Howdy', 0, 20); } else cg.drawImage(im, -w / 2, -h / 2, w, h);
+            cg.strokeStyle = 'rgb(255 176 112/.9)'; cg.lineWidth = 3; cg.strokeRect(-w / 2, -h / 2, w, h); cg.restore();
+            cg.fillStyle = `rgb(255 255 255/${e})`; cg.font = '12px Inter, sans-serif'; cg.fillText(name, w * 0.8, h / 2 - off + 4);
+          });
+        } else if (i === 1) { // the face mesh snaps on
+          cg.globalAlpha = 0.35; cg.drawImage(app.photo, 0, 0); cg.globalAlpha = 1; const cx = w / 2, cy = h * 0.46, R = h * 0.7;
+          cg.strokeStyle = 'rgb(255 255 255/.25)'; cg.beginPath(); cg.ellipse(cx, cy + R * 0.02, R * 0.38, R * 0.5, 0, 0, 7); cg.stroke();
+          FACE.forEach(([x, y], j) => { const q = backOut(clamp((p - j * 0.025) * 4, 0, 1)), px = cx + x * R * q + (1 - q) * (j % 2 ? 80 : -80), py = cy + y * R * q; cg.fillStyle = q >= 1 ? '#ffb070' : '#fff'; cg.beginPath(); cg.arc(px, py, 4, 0, 7); cg.fill(); });
+          cg.strokeStyle = 'rgb(255 176 112/.6)'; cg.beginPath(); FACE.slice(0, 9).forEach(([x, y], j) => { const q = clamp((p - 0.4) * 3, 0, 1); (j ? cg.lineTo : cg.moveTo).call(cg, cx + x * R, cy + y * R); void q; }); if (p > 0.5) cg.stroke();
+        } else if (i === 2) { // a GIF strip spins
+          const fr = [0, 40, 80, 140, 200, 260, 320].map((hue, j) => ({ hue, a: j * Math.PI * 2 / 7 + m / 1000 * 2.4 })).sort((a, b) => Math.cos(a.a) - Math.cos(b.a));
+          for (const f of fr) { const z = (Math.cos(f.a) + 1.6) / 2.6, fw = 170 * z, fh = 106 * z, x = w / 2 + Math.sin(f.a) * w * 0.34 - fw / 2, y = h / 2 - fh / 2; cg.globalAlpha = 0.4 + z * 0.6; cg.filter = `hue-rotate(${f.hue}deg)`; cg.drawImage(app.photo, x, y, fw, fh); cg.filter = 'none'; cg.fillStyle = '#000'; for (let s2 = 0; s2 < 8; s2++) { cg.fillRect(x + 6 + s2 * fw / 8, y - 8 * z, 8 * z, 5 * z); cg.fillRect(x + 6 + s2 * fw / 8, y + fh + 3 * z, 8 * z, 5 * z); } }
+          cg.globalAlpha = 1;
+        } else if (i === 3) { // the video timeline scrubs
+          const ph = 0.5 + Math.sin(p * Math.PI * 2.2) * 0.42; cg.drawImage(app.photo, 0, 0); cg.fillStyle = `rgb(10 14 40/${(ph * 0.55).toFixed(3)})`; cg.fillRect(0, 0, w, h);
+          cg.fillStyle = 'rgb(0 0 0/.75)'; cg.fillRect(0, h - 78, w, 78); cg.fillStyle = '#4fc3ff'; cg.fillRect(20, h - 68, w * 0.55, 18); cg.fillStyle = '#ff7a2f'; cg.fillRect(20 + w * 0.56, h - 68, w * 0.36, 18); cg.fillStyle = '#7c9'; cg.fillRect(20, h - 44, w * 0.85, 10);
+          const px = 20 + ph * (w - 40); cg.fillStyle = '#fff'; cg.fillRect(px - 1, h - 76, 2, 50); cg.font = '12px ui-monospace, Consolas, monospace'; cg.fillText(`00:00:${String(Math.floor(ph * 12)).padStart(2, '0')}:${String(Math.floor(ph * 720) % 30).padStart(2, '0')}`, w - 120, 22);
+        } else { // the filter gallery cycles
+          const th = thumbs(), on = Math.floor(m / 90) % th.length;
+          th.forEach((t2, j) => { const x = 22 + (j % 3) * ((w - 44) / 3), y = 24 + Math.floor(j / 3) * 130, tw = (w - 44) / 3 - 12; cg.drawImage(t2.c, x, y, tw, tw * 0.625); cg.strokeStyle = j === on ? '#fff' : 'rgb(255 255 255/.15)'; cg.lineWidth = j === on ? 3 : 1; cg.strokeRect(x, y, tw, tw * 0.625); cg.fillStyle = j === on ? '#fff' : '#9a9a9a'; cg.font = '11px Inter, sans-serif'; cg.fillText(t2.name, x, y + tw * 0.625 + 15); });
+        }
+        if (i < 4) pill(['Layers', 'Face mesh · 21 points', 'GIF · per-frame palettes', 'Video · H.264 + AAC'][i]);
+        else pill('18 filters, written in Rust');
+        if (p < 0.08) { cg.fillStyle = `rgb(255 255 255/${(0.5 - p * 6).toFixed(3)})`; cg.fillRect(0, 0, w, h); }
+        return;
+      }
+      if (k < FIN.fade) { // hero shot: the logo with a light sweep, and the closing line
+        const hk = k - FIN.hero;
+        if (app.beat !== 9) { app.beat = 9; tool('', 'West Edit 0.3.0', '<h4>West Edit</h4><p class="app-hint">Version 0.3.0 for Windows, macOS and Linux. MIT licence.</p>'); }
+        const gr = cg.createRadialGradient(w / 2, h * 0.42, 0, w / 2, h * 0.42, w * 0.6); gr.addColorStop(0, '#1b120b'); gr.addColorStop(1, '#000'); cg.fillStyle = gr; cg.fillRect(0, 0, w, h);
+        const z = 1.08 - 0.08 * ease(hk / 2400); cg.save(); cg.translate(w / 2, h * 0.4); cg.scale(z, z);
+        const la = ease(hk / 400); cg.globalAlpha = la; if (app.logo) cg.drawImage(app.logo, -22, -86, 44, 44);
+        cg.textAlign = 'center'; cg.textBaseline = 'middle'; cg.font = '58px Rye, Georgia, serif'; cg.fillStyle = '#fff4e6'; cg.shadowColor = 'rgb(255 180 120/.6)'; cg.shadowBlur = 24; cg.fillText('WEST EDIT', 0, 0); cg.shadowBlur = 0;
+        // light sweep across the title
+        const sx = -320 + ease2(clamp((hk - 450) / 900, 0, 1)) * 640; cg.globalCompositeOperation = 'source-atop'; const sw = cg.createLinearGradient(sx - 60, 0, sx + 60, 0); sw.addColorStop(0, 'rgb(255 255 255/0)'); sw.addColorStop(0.5, 'rgb(255 255 255/.95)'); sw.addColorStop(1, 'rgb(255 255 255/0)'); cg.fillStyle = sw; cg.fillRect(-300, -40, 600, 80); cg.globalCompositeOperation = 'source-over';
+        cg.restore(); cg.globalAlpha = 1;
+        ['Fast.', 'Light.', 'Yours.'].forEach((wd, j) => { const q = backOut(clamp((hk - 950 - j * 300) / 380, 0, 1)); if (q <= 0) return; cg.save(); cg.globalAlpha = clamp((hk - 950 - j * 300) / 200, 0, 1); cg.font = '700 26px Inter, sans-serif'; cg.textAlign = 'center'; cg.fillStyle = j === 2 ? '#ffb070' : '#fff'; cg.translate(w / 2 + (j - 1) * 110, h * 0.66 + (1 - q) * 30); cg.scale(0.7 + 0.3 * q, 0.7 + 0.3 * q); cg.fillText(wd, 0, 0); cg.restore(); });
+        const va = clamp((hk - 1900) / 300, 0, 1); cg.globalAlpha = va; cg.font = '12px ui-monospace, Consolas, monospace'; cg.textAlign = 'center'; cg.fillStyle = '#9a9a9a'; cg.fillText('v0.3.0  ·  Windows · macOS · Linux  ·  MIT', w / 2, h * 0.8); cg.textAlign = 'start'; cg.globalAlpha = 1;
+        return;
+      }
+      // back to the edited photo, ready to land
+      if (app.beat !== 10) { app.beat = 10; tool('filters', 'Glow · warm grade · Rust'); }
+      cg.globalAlpha = 1; cg.drawImage(app.final, 0, 0); cg.globalAlpha = 1 - clamp((k - FIN.fade) / (FIN.end - FIN.fade), 0, 1); cg.fillStyle = '#000'; cg.fillRect(0, 0, w, h); cg.globalAlpha = 1;
+    };
     const appFrame = (k) => {
       const { cg, w, h } = app; if (!app.photo) return;
       if (k < 1700) { const rows = Math.floor(clamp((k - 600) / 1100, 0, 1) * h); cg.fillStyle = '#000'; cg.fillRect(0, 0, w, h); if (rows) { cg.drawImage(app.photo, 0, 0, w, rows, 0, 0, w, rows); cg.fillStyle = 'rgb(160 255 190/.8)'; cg.fillRect(0, rows, w, 2); } if (k > 600 && app.phase < 0) { app.phase = 0; clone.querySelector('.st-msg').textContent = 'Opening high-country.jpg'; } return; }
@@ -1429,7 +1524,8 @@ void main(){
         app.after = mk('canvas'); app.after.width = w; app.after.height = h; app.after.getContext('2d').putImageData(d, 0, 0); app.liq?.dispose();
       }
       const x = Math.round(ease2((k - 3700) / 900) * w); cg.drawImage(app.before, 0, 0); if (x) cg.drawImage(app.after, 0, 0, x, h, 0, 0, x, h); if (x < w) { cg.fillStyle = '#fff'; cg.fillRect(x - 1, 0, 2, h); }
-      if (x >= w && app.phase < 4) { app.phase = 4; clone.querySelector('.st-msg').textContent = 'Glow · warm grade · Rust'; }
+      if (x >= w && app.phase < 4) { app.phase = 4; clone.querySelector('.st-msg').textContent = 'Glow · warm grade · Rust'; app.final = mk('canvas'); app.final.width = w; app.final.height = h; app.final.getContext('2d').drawImage(app.c, 0, 0); }
+      if (k >= FIN.montage) finale(k);
     };
     // a whip pan: the outgoing beat slides out with motion blur and the next one slides in
     const whip = (t) => { for (const w of [A.w1, A.w2, A.w3, A.w4]) { const p = (t - w) / WHIP; if (p >= 0 && p < 1) return p; } return -1; };
