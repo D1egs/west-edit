@@ -1140,76 +1140,286 @@ const scene = photoP.then((img) => {
 })();
 
 
-/* Knock it over: a rook slides across in a straight line and bowls the tiles over; then you can throw them. */
+/* Knock it over: the cursor becomes a rook and you knock the tiles over yourself. The tiles are
+   small rigid bodies (boxes with mass, spin, friction and restitution) and "Tidy up" springs
+   every one of them back to its slot. */
 (() => {
-  const grid = document.querySelector('#everything .grid'), btn = document.getElementById('knock'); if (!grid || !btn) return;
+  const sec = document.getElementById('everything'), grid = sec?.querySelector('.grid'), btn = document.getElementById('knock');
+  if (!grid || !btn) return;
   if (calm) { btn.hidden = true; return; }
-  const tiles = [...grid.children];
-  let on = false, raf = 0, B = [], GW = 0, GH = 0, shown = true, rook = null;
-  const ROOK = '<svg viewBox="0 0 40 56" aria-hidden="true"><path fill="#ececec" d="M5 3h6v5h5V3h8v5h5V3h6v11l-5 4v21l5 5v5H5v-5l5-5V18l-5-4z"/><path fill="#0a0a0a" opacity=".18" d="M10 18h20v3H10zM10 36h20v3H10z"/><rect fill="#ececec" x="2" y="49" width="36" height="7" rx="2"/></svg>';
-  const G = 0.7, REST = 0.42, FR = 0.985;
-  const loop = () => {
-    raf = 0; if (!shown) return;
-    let busy = false;
-    if (rook) {
-      rook.vx = Math.min(rook.vx + 1.6, 30); rook.x += rook.vx; busy = true;
-      rook.el.style.transform = `translateX(${rook.x.toFixed(1)}px)`;
-      const front = rook.x + rook.w;
-      for (const b of B) if (!b.free && front > b.hx + b.w * 0.15) { b.free = true; b.vx = rook.vx * (0.7 + Math.random() * 0.5); b.vy = -5 - Math.random() * 7; b.vr = 6 + Math.random() * 8; }
-      if (rook.x > GW + 40) { rook.el.remove(); rook = null; }
+  const tiles = [...grid.children], root = document.documentElement;
+  const ROOK = `<svg viewBox="0 0 40 56" aria-hidden="true"><defs><linearGradient id="rk-g" x1="0" x2="1"><stop offset="0" stop-color="#fff"/><stop offset=".55" stop-color="#ececec"/><stop offset="1" stop-color="#b9b9b9"/></linearGradient></defs>
+<g fill="url(#rk-g)" stroke="#1a1a1a" stroke-width="1.4" stroke-linejoin="round">
+<path d="M7 3.5h5.5v4h4.2v-4h6.6v4h4.2v-4H33v9.5l-4 3.2H11L7 13z"/>
+<path d="M11 16.2h18l-1.6 21.6H12.6z"/>
+<path d="M10 37.8h20l2.6 5.2H7.4z"/>
+<rect x="4.5" y="43" width="31" height="8.5" rx="2.2"/></g>
+<path d="M14 20h3.2l-.8 15h-2.4z" fill="#fff" opacity=".8"/><path d="M8.5 46h23" stroke="#1a1a1a" stroke-width="1" opacity=".35"/></svg>`;
+  const rook = mk('div', 'rook-cur', ROOK); rook.setAttribute('aria-hidden', 'true'); document.body.append(rook);
+  const fx = mk('canvas', 'k-fx'), cx = fx.getContext('2d'), combo = mk('div', 'k-combo'), mate = mk('div', 'k-mate', '<b>CHECKMATE</b><span>every tile is down</span>');
+  const M = 80; // the effects canvas reaches this far past the grid
+  const G = 2600, REST = 0.35, MU = 0.55, DT = 1 / 120, SLOP = 0.6, RW = 17, RH = 26;
+  let state = 'idle', armed = false, inSec = false, touching = false, raf = 0, shown = true;
+  let B = [], FW = 0, FH = 0, acc = 0, last = 0, stop = 0, shake = 0, parts = [], rings = [], hits = 0, hitT = 0, mated = false;
+  const R = { x: -999, y: -999, px: 0, py: 0, vx: 0, vy: 0, tilt: 0, tv: 0, cx: -999, cy: -999, on: false, inv: 0, a: 0, w: 0, hw: RW, hh: RH };
+  let ac = null, lastSnd = 0;
+  const thud = (k) => {
+    const now = performance.now(); if (!ac || now - lastSnd < 40) return; lastSnd = now;
+    const t = ac.currentTime, g = ac.createGain(), o = ac.createOscillator();
+    o.frequency.setValueAtTime(110 + 50 * k, t); o.frequency.exponentialRampToValueAtTime(40, t + 0.16);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.25 * k + 0.02, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
+    o.connect(g).connect(ac.destination); o.start(t); o.stop(t + 0.22);
+    const n = ac.createBufferSource(), buf = ac.createBuffer(1, ac.sampleRate * 0.08, ac.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 2;
+    const f = ac.createBiquadFilter(), ng = ac.createGain(); f.type = 'lowpass'; f.frequency.value = 700 + 900 * k; ng.gain.value = 0.18 * k;
+    n.buffer = buf; n.connect(f).connect(ng).connect(ac.destination); n.start(t);
+  };
+
+  /* ---------- rigid bodies ---------- */
+  const corners = (b) => {
+    const c = Math.cos(b.a), s = Math.sin(b.a), out = [];
+    for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) out.push([b.x + c * i * b.hw - s * j * b.hh, b.y + s * i * b.hw + c * j * b.hh]);
+    return out;
+  };
+  const inside = (b, p, tol) => {
+    const c = Math.cos(b.a), s = Math.sin(b.a), dx = p[0] - b.x, dy = p[1] - b.y;
+    return Math.abs(dx * c + dy * s) <= b.hw + tol && Math.abs(-dx * s + dy * c) <= b.hh + tol;
+  };
+  // Separating-axis test between two boxes; contact points are the corners of each box inside the other.
+  const collide = (A, Bb, out) => {
+    const ax = [Math.cos(A.a), Math.sin(A.a)], bx = [Math.cos(Bb.a), Math.sin(Bb.a)];
+    const axes = [ax, [-ax[1], ax[0]], bx, [-bx[1], bx[0]]], ca = corners(A), cb = corners(Bb);
+    let best = Infinity, n = null;
+    for (const u of axes) {
+      let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+      for (const p of ca) { const d = p[0] * u[0] + p[1] * u[1]; a0 = Math.min(a0, d); a1 = Math.max(a1, d); }
+      for (const p of cb) { const d = p[0] * u[0] + p[1] * u[1]; b0 = Math.min(b0, d); b1 = Math.max(b1, d); }
+      const o = Math.min(a1, b1) - Math.max(a0, b0); if (o <= 0) return;
+      if (o < best) { best = o; n = u; }
     }
-    for (const b of B) {
-      if (b.held) { b.vx = (b.tx - b.x) * 0.5; b.vy = (b.ty - b.y) * 0.5; }
-      else if (on && !b.free) { b.vx = b.vy = 0; }
-      else if (on) { b.vy += G; b.vx *= FR; b.vy *= FR; }
-      else { b.vx = (b.vx - b.x * 0.1) * 0.78; b.vy = (b.vy - b.y * 0.1) * 0.78; }
-      b.x += b.vx; b.y += b.vy;
-      if (on && !b.held && b.free) {
-        const L = b.hx + b.x, T = b.hy + b.y;
-        if (L < 0) { b.x = -b.hx; b.vx = Math.abs(b.vx) * REST; }
-        if (L + b.w > GW) { b.x = GW - b.w - b.hx; b.vx = -Math.abs(b.vx) * REST; }
-        if (T + b.h > GH) { b.y = GH - b.h - b.hy; b.vy = -Math.abs(b.vy) * REST; b.vx *= 0.8; b.vr *= 0.6; }
-        if (T < -30) { b.y = -30 - b.hy; b.vy = Math.abs(b.vy) * REST; }
+    if ((Bb.x - A.x) * n[0] + (Bb.y - A.y) * n[1] < 0) n = [-n[0], -n[1]];
+    let pts = cb.filter((p) => inside(A, p, 0.5)).concat(ca.filter((p) => inside(Bb, p, 0.5)));
+    if (!pts.length) pts = [[(A.x + Bb.x) / 2, (A.y + Bb.y) / 2]];
+    if (pts.length > 2) { pts.sort((p, q) => (p[0] * n[0] + p[1] * n[1]) - (q[0] * n[0] + q[1] * n[1])); pts = [pts[0], pts[pts.length - 1]]; }
+    for (const p of pts) out.push({ A, B: Bb, n, p, d: best / pts.length * pts.length, k: pts.length });
+  };
+  const STATIC = { x: 0, y: 0, a: 0, vx: 0, vy: 0, w: 0, inv: 0, invI: 0 };
+  const walls = (b, out) => {
+    for (const p of corners(b)) {
+      if (p[1] > FH) out.push({ A: b, B: STATIC, n: [0, 1], p, d: p[1] - FH, k: 1, floor: true });
+      if (p[0] < 0) out.push({ A: b, B: STATIC, n: [-1, 0], p, d: -p[0], k: 1 });
+      if (p[0] > FW) out.push({ A: b, B: STATIC, n: [1, 0], p, d: p[0] - FW, k: 1 });
+    }
+  };
+  const inv = (b) => (b === R ? 0 : b.pin || b.sleep ? 0 : b.inv), invI = (b) => (b === R ? 0 : b.pin || b.sleep ? 0 : b.invI);
+  const velAt = (b, rx, ry) => [b.vx - b.w * ry, b.vy + b.w * rx];
+  const wake = (b) => { if (b.sleep) { b.sleep = false; b.still = 0; } };
+  const free = (b) => { if (b.pin) { b.pin = false; b.still = 0; } };
+
+  const impact = (c, speed) => {
+    const k = clamp((speed - 250) / 1600, 0, 1);
+    if (speed < 250) return;
+    const [px, py] = c.p, dir = Math.atan2(R.vy, R.vx);
+    rings.push({ x: px, y: py, t: 0, k });
+    for (let i = 0; i < 6 + k * 16; i++) {
+      const a = dir + (Math.random() - 0.5) * 1.6, v = (200 + Math.random() * 600) * (0.4 + k);
+      parts.push({ x: px, y: py, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 120, life: 0, max: 0.5 + Math.random() * 0.5, s: 1.5 + Math.random() * 2.5, chip: Math.random() < 0.45, r: Math.random() * 6, vr: (Math.random() - 0.5) * 20 });
+    }
+    for (let i = 0; i < 4 + k * 8; i++) parts.push({ x: px, y: py, vx: (Math.random() - 0.5) * 160 + Math.cos(dir) * 120, vy: -Math.random() * 90, life: 0, max: 0.7 + Math.random() * 0.6, s: 8 + Math.random() * 14, dust: true });
+    shake = Math.min(18, shake + 3 + k * 14);
+    if (k > 0.35) stop = performance.now() + 40 + k * 20;
+    thud(k);
+    const now = performance.now(); hits = now - hitT < 700 ? hits + 1 : 1; hitT = now;
+    if (hits >= 2) { combo.textContent = `×${hits} STRIKE!`; combo.classList.remove('pop'); void combo.offsetWidth; combo.classList.add('pop'); }
+  };
+
+  const step = () => {
+    for (const b of B) if (!b.pin && !b.sleep) { b.vy += G * DT; b.vx *= 0.999; b.w *= 0.995; }
+    const cs = [];
+    const all = R.on ? [R, ...B] : B;
+    for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
+      const a = all[i], b = all[j];
+      if ((a.pin || a.sleep || a === R) && (b.pin || b.sleep)) { if (a !== R) continue; }
+      const n0 = cs.length; collide(a, b, cs);
+      if (cs.length > n0) {
+        const c = cs[n0], sp = Math.hypot(a.vx - b.vx, a.vy - b.vy);
+        if (a === R) {
+          const rel = (R.vx - b.vx) * c.n[0] + (R.vy - b.vy) * c.n[1];
+          if (rel > 40) { free(b); wake(b); if (!b.hitCool) { impact(c, rel); b.hitCool = 0.12; } }
+        } else {
+          if (sp > 60) { if (!a.pin) wake(a); if (!b.pin) wake(b); }
+          if (sp > 700) { if (a.pin && !b.pin && !b.sleep) free(a); if (b.pin && !a.pin && !a.sleep) free(b); }
+        }
       }
     }
-    if (on) for (let it = 0; it < 2; it++) for (let i = 0; i < B.length; i++) for (let j = i + 1; j < B.length; j++) {
-      const a = B[i], c = B[j], ax = a.hx + a.x, ay = a.hy + a.y, cx = c.hx + c.x, cy = c.hy + c.y;
-      const ox = Math.min(ax + a.w, cx + c.w) - Math.max(ax, cx), oy = Math.min(ay + a.h, cy + c.h) - Math.max(ay, cy);
-      if (ox <= 0 || oy <= 0) continue;
-      const ma = a.held || !a.free ? 0 : 1, mc = c.held || !c.free ? 0 : 1, tot = ma + mc; if (!tot) continue;
-      if (ox < oy) { const s = ax < cx ? -1 : 1; a.x += s * ox * ma / tot; c.x -= s * ox * mc / tot; const rv = a.vx - c.vx; if (rv * s < 0) { const k = (1 + REST) * rv / tot; a.vx -= k * ma; c.vx += k * mc; } }
-      else { const s = ay < cy ? -1 : 1; a.y += s * oy * ma / tot; c.y -= s * oy * mc / tot; const rv = a.vy - c.vy; if (rv * s < 0) { const k = (1 + REST) * rv / tot; a.vy -= k * ma; c.vy += k * mc; a.vx *= 0.9; c.vx *= 0.9; } }
+    for (const b of B) if (!b.pin && !b.sleep) walls(b, cs);
+    for (const c of cs) {
+      const { A, B: Bb, n } = c;
+      c.ra = [c.p[0] - A.x, c.p[1] - A.y]; c.rb = [c.p[0] - Bb.x, c.p[1] - Bb.y];
+      const rna = c.ra[0] * n[1] - c.ra[1] * n[0], rnb = c.rb[0] * n[1] - c.rb[1] * n[0];
+      c.kn = inv(A) + inv(Bb) + rna * rna * invI(A) + rnb * rnb * invI(Bb);
+      const t = [-n[1], n[0]], rta = c.ra[0] * t[1] - c.ra[1] * t[0], rtb = c.rb[0] * t[1] - c.rb[1] * t[0];
+      c.t = t; c.kt = inv(A) + inv(Bb) + rta * rta * invI(A) + rtb * rtb * invI(Bb);
+      const va = velAt(A, ...c.ra), vb = velAt(Bb, ...c.rb), vn = (vb[0] - va[0]) * n[0] + (vb[1] - va[1]) * n[1];
+      c.bias = vn < -140 ? -REST * vn : 0; c.P = 0; c.T = 0;
+      if (c.floor && vn < -500 && !A.pin) { A.sq = Math.min(0.12, -vn / 9000); if (vn < -700) thud(clamp(-vn / 3000, 0, 0.5)); }
+    }
+    for (let it = 0; it < 8; it++) for (const c of cs) {
+      if (!c.kn) continue;
+      const { A, B: Bb, n, t } = c, ia = inv(A), ib = inv(Bb), Ia = invI(A), Ib = invI(Bb);
+      let va = velAt(A, ...c.ra), vb = velAt(Bb, ...c.rb);
+      const vn = (vb[0] - va[0]) * n[0] + (vb[1] - va[1]) * n[1];
+      let dP = (c.bias - vn) / c.kn; const P = Math.max(c.P + dP, 0); dP = P - c.P; c.P = P;
+      const apply = (jx, jy) => {
+        A.vx -= jx * ia; A.vy -= jy * ia; A.w -= (c.ra[0] * jy - c.ra[1] * jx) * Ia;
+        Bb.vx += jx * ib; Bb.vy += jy * ib; Bb.w += (c.rb[0] * jy - c.rb[1] * jx) * Ib;
+      };
+      apply(n[0] * dP, n[1] * dP);
+      if (!c.kt) continue;
+      va = velAt(A, ...c.ra); vb = velAt(Bb, ...c.rb);
+      const vt = (vb[0] - va[0]) * t[0] + (vb[1] - va[1]) * t[1];
+      let dT = -vt / c.kt; const T = clamp(c.T + dT, -MU * c.P, MU * c.P); dT = T - c.T; c.T = T;
+      apply(t[0] * dT, t[1] * dT);
+    }
+    for (const b of B) if (!b.pin && !b.sleep) { b.x += b.vx * DT; b.y += b.vy * DT; b.a += b.w * DT; }
+    // push overlaps apart (positions only), shared by inverse mass
+    for (const c of cs) {
+      const ia = inv(c.A), ib = inv(c.B), s = ia + ib; if (!s) continue;
+      const m = Math.max(c.d - SLOP, 0) * 0.35 / c.k / s;
+      c.A.x -= c.n[0] * m * ia; c.A.y -= c.n[1] * m * ia; c.B.x += c.n[0] * m * ib; c.B.y += c.n[1] * m * ib;
     }
     for (const b of B) {
-      const tr = on && b.free ? clamp(b.vx * 1.6, -14, 14) : 0; b.vr = (b.vr + (tr - b.r) * 0.12) * 0.82; b.r += b.vr;
-      const m = Math.abs(b.vx) + Math.abs(b.vy) + Math.abs(b.vr) + (on ? 0 : Math.abs(b.x) + Math.abs(b.y) + Math.abs(b.r));
-      if (m > 0.05 || b.held) busy = true;
-      b.el.style.transform = on || m > 0.05 ? `translate(${b.x.toFixed(1)}px,${b.y.toFixed(1)}px) rotate(${b.r.toFixed(2)}deg)` : '';
+      if (b.hitCool) b.hitCool = Math.max(0, b.hitCool - DT);
+      if (b.pin || b.sleep) continue;
+      if (Math.hypot(b.vx, b.vy) < 14 && Math.abs(b.w) < 0.12) { if (++b.still > 30) { b.sleep = true; b.vx = b.vy = b.w = 0; } } else b.still = 0;
     }
-    if (busy) raf = requestAnimationFrame(loop);
-    else if (!on) { grid.classList.remove('knocked'); grid.style.height = ''; }
   };
-  const kick = () => { if (!raf) raf = requestAnimationFrame(loop); };
-  btn.addEventListener('click', () => {
-    on = !on; btn.setAttribute('aria-pressed', on); btn.textContent = on ? 'Tidy up' : 'Knock it over';
-    if (on) {
-      GW = grid.clientWidth; GH = grid.clientHeight + 120; grid.style.height = `${GH}px`; grid.classList.add('knocked');
-      B = tiles.map((el) => ({ el, hx: el.offsetLeft, hy: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight, x: 0, y: 0, vx: 0, vy: 0, r: 0, vr: 0, held: false, free: false, tx: 0, ty: 0 }));
-      const h = Math.min(260, grid.clientHeight * 0.9), w = h * 40 / 56, el = mk('div', 'rook', ROOK);
-      Object.assign(el.style, { width: `${w}px`, height: `${h}px`, bottom: '120px' }); grid.append(el);
-      rook = { el, x: -w - 30, w, vx: 4 };
-    } else if (rook) { rook.el.remove(); rook = null;
+
+  /* ---------- tidy ---------- */
+  const tidyStep = (dt) => {
+    let done = true;
+    for (const b of B) {
+      b.a = Math.atan2(Math.sin(b.a), Math.cos(b.a));
+      const k = 140, c = 2 * Math.sqrt(k) * 0.8;
+      b.vx += ((b.hx - b.x) * k - b.vx * c) * dt; b.vy += ((b.hy - b.y) * k - b.vy * c) * dt; b.w += ((0 - b.a) * k - b.w * c) * dt;
+      b.x += b.vx * dt; b.y += b.vy * dt; b.a += b.w * dt;
+      if (Math.abs(b.x - b.hx) + Math.abs(b.y - b.hy) > 0.4 || Math.abs(b.a) > 0.002 || Math.hypot(b.vx, b.vy) > 4) done = false;
     }
-    kick();
+    return done;
+  };
+
+  /* ---------- drawing ---------- */
+  const draw = (dt) => {
+    for (const b of B) {
+      b.sq = (b.sq || 0) * Math.pow(0.0005, dt);
+      const sp = Math.hypot(b.vx, b.vy), st = state === 'live' ? Math.min(sp / 5000, 0.18) : 0, va = Math.atan2(b.vy, b.vx);
+      let t = `translate(${(b.x - b.hx).toFixed(2)}px,${(b.y - b.hy).toFixed(2)}px)`;
+      if (st > 0.01) t += ` rotate(${va}rad) scale(${1 + st},${1 - st * 0.5}) rotate(${-va}rad)`;
+      if (b.sq > 0.004) t += ` scale(${1 + b.sq},${1 - b.sq})`;
+      t += ` rotate(${b.a.toFixed(4)}rad)`;
+      b.el.style.transform = t;
+    }
+    shake *= Math.pow(0.002, dt);
+    grid.style.translate = shake > 0.3 ? `${((Math.random() - 0.5) * shake).toFixed(1)}px ${((Math.random() - 0.5) * shake).toFixed(1)}px` : '';
+    const w = fx.width, h = fx.height, dpr = fx._d; cx.setTransform(dpr, 0, 0, dpr, 0, 0); cx.clearRect(0, 0, w, h); cx.translate(M, M);
+    parts = parts.filter((p) => (p.life += dt) < p.max);
+    for (const p of parts) {
+      const f = 1 - p.life / p.max;
+      if (p.dust) { p.vx *= 0.94; p.vy *= 0.94; p.x += p.vx * dt; p.y += p.vy * dt; cx.fillStyle = `rgb(200 200 200/${(0.16 * f).toFixed(3)})`; cx.beginPath(); cx.arc(p.x, p.y, p.s * (1.6 - f * 0.6), 0, 7); cx.fill(); continue; }
+      p.vy += 1500 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.r += p.vr * dt;
+      if (p.y > FH) { p.y = FH; p.vy *= -0.3; p.vx *= 0.7; }
+      cx.fillStyle = `rgb(255 255 255/${f.toFixed(3)})`;
+      if (p.chip) { cx.save(); cx.translate(p.x, p.y); cx.rotate(p.r); cx.fillRect(-p.s, -p.s * 0.6, p.s * 2, p.s * 1.2); cx.restore(); }
+      else { cx.beginPath(); cx.arc(p.x, p.y, p.s * 0.6, 0, 7); cx.fill(); }
+    }
+    rings = rings.filter((r) => (r.t += dt) < 0.35);
+    for (const r of rings) {
+      const f = r.t / 0.35;
+      cx.strokeStyle = `rgb(255 255 255/${(1 - f).toFixed(3)})`; cx.lineWidth = 3 * (1 - f) + 0.5;
+      cx.beginPath(); cx.arc(r.x, r.y, 8 + f * (40 + r.k * 50), 0, 7); cx.stroke();
+      if (r.t < 0.07) { cx.fillStyle = `rgb(255 255 255/${(0.9 - r.t * 12).toFixed(3)})`; cx.beginPath(); cx.arc(r.x, r.y, 10 + r.k * 16, 0, 7); cx.fill(); }
+    }
+  };
+  const drawRook = (dt) => {
+    // the rook leans into its travel and swings a little when it stops
+    const target = clamp(R.vx / 55, -30, 30);
+    R.tv += ((target - R.tilt) * 260 - R.tv * 14) * dt; R.tilt += R.tv * dt; R.a = R.tilt * Math.PI / 180;
+    rook.style.transform = `translate3d(${R.cx - 20}px,${R.cy - 28}px,0) rotate(${R.tilt.toFixed(2)}deg)`;
+  };
+
+  /* ---------- loop ---------- */
+  const loop = (now) => {
+    raf = 0; const dt = Math.min(0.05, (now - (last || now)) / 1000); last = now;
+    const r = grid.getBoundingClientRect();
+    if (R.on) {
+      const lx = R.cx - r.left, ly = R.cy - r.top;
+      if (dt > 0) { R.vx = R.vx * 0.4 + clamp((lx - R.x) / dt, -6000, 6000) * 0.6; R.vy = R.vy * 0.4 + clamp((ly - R.y) / dt, -6000, 6000) * 0.6; }
+      R.x = lx; R.y = ly; drawRook(dt);
+    } else { R.vx = R.vy = 0; }
+    if (state === 'live') {
+      if (now >= stop) { acc += dt; let n = 0; while (acc >= DT && n++ < 8) { step(); acc -= DT; } if (n >= 8) acc = 0; }
+      if (!mated && B.every((b) => !b.pin && b.sleep)) { mated = true; mate.classList.remove('on'); void mate.offsetWidth; mate.classList.add('on'); thud(0.6); }
+    } else if (state === 'tidy') {
+      if (tidyStep(dt)) return finish();
+    }
+    draw(dt);
+    if (shown && (state !== 'idle')) raf = requestAnimationFrame(loop);
+  };
+  const kick = () => { if (!raf) { last = 0; raf = requestAnimationFrame(loop); } };
+
+  /* ---------- rook mode ---------- */
+  const setRook = () => {
+    const on = state === 'live' && armed && (inSec || touching);
+    if (on === R.on) return;
+    R.on = on; root.classList.toggle('rook', on); rook.classList.toggle('on', on);
+    if (on) { const r = grid.getBoundingClientRect(); R.x = R.cx - r.left; R.y = R.cy - r.top; R.vx = R.vy = 0; }
+  };
+  addEventListener('pointermove', (e) => {
+    if (state === 'idle') return;
+    if (e.pointerType === 'touch' && !touching) return;
+    R.cx = e.clientX; R.cy = e.clientY; inSec = !!e.target.closest?.('#everything') || touching; setRook();
+  }, { passive: true, capture: true });
+  document.addEventListener('pointerleave', () => { inSec = false; setRook(); });
+  addEventListener('keydown', (e) => { if (e.key === 'Escape' && armed) { armed = false; setRook(); } });
+  grid.addEventListener('pointerdown', (e) => {
+    if (state !== 'live') return;
+    R.cx = e.clientX; R.cy = e.clientY;
+    if (e.pointerType === 'touch') { touching = true; grid.setPointerCapture(e.pointerId); }
+    armed = true; inSec = true; setRook();
   });
-  tiles.forEach((el, i) => {
-    let sx = 0, sy = 0;
-    el.addEventListener('pointerdown', (e) => { if (!on || e.button || !B[i]?.free) return; const b = B[i]; el.setPointerCapture(e.pointerId); b.held = true; sx = e.clientX - b.x; sy = e.clientY - b.y; b.tx = b.x; b.ty = b.y; el.classList.add('held'); kick(); });
-    el.addEventListener('pointermove', (e) => { const b = B[i]; if (b?.held) { b.tx = e.clientX - sx; b.ty = e.clientY - sy; } });
-    const up = () => { const b = B[i]; if (b?.held) { b.held = false; el.classList.remove('held'); kick(); } };
-    el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
-  });
-  whenVisible(grid, (v) => { shown = v; if (v) kick(); });
+  const lift = () => { if (touching) { touching = false; setRook(); } };
+  grid.addEventListener('pointerup', lift); grid.addEventListener('pointercancel', lift);
+  addEventListener('scroll', () => { if (R.on && !touching) { const t = document.elementFromPoint(R.cx, R.cy); inSec = !!t?.closest('#everything'); setRook(); } }, { passive: true });
+
+  /* ---------- start / tidy ---------- */
+  const fit = () => {
+    const d = Math.min(2, devicePixelRatio || 1); fx._d = d;
+    fx.width = (FW + M * 2) * d; fx.height = (FH + M * 2) * d;
+    Object.assign(fx.style, { left: `${-M}px`, top: `${-M}px`, width: `${FW + M * 2}px`, height: `${FH + M * 2}px` });
+  };
+  const start = () => {
+    FW = grid.clientWidth; const h0 = grid.clientHeight; FH = h0 + 150;
+    B = tiles.map((el) => {
+      const w = el.offsetWidth, h = el.offsetHeight, hx = el.offsetLeft + w / 2, hy = el.offsetTop + h / 2, m = (w * h) / 10000;
+      return { el, hx, hy, x: hx, y: hy, a: 0, vx: 0, vy: 0, w: 0, hw: w / 2, hh: h / 2, inv: 1 / m, invI: 12 / (m * (w * w + h * h)), pin: true, sleep: false, still: 0, sq: 0, hitCool: 0 };
+    });
+    grid.style.height = `${FH}px`; grid.classList.add('knocked'); grid.append(fx, combo, mate); fit();
+    state = 'live'; armed = true; inSec = true; mated = false; parts = []; rings = []; hits = 0;
+    if (!ac) { try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch { ac = null; } }
+    btn.textContent = 'Tidy up'; btn.setAttribute('aria-pressed', 'true'); setRook(); kick();
+  };
+  const tidy = () => {
+    state = 'tidy'; armed = false; setRook(); mate.classList.remove('on'); combo.classList.remove('pop');
+    for (const b of B) { b.pin = false; b.sleep = false; }
+    btn.textContent = 'Knock it over'; btn.setAttribute('aria-pressed', 'false'); kick();
+  };
+  const finish = () => {
+    state = 'idle'; raf = 0;
+    for (const b of B) b.el.style.transform = '';
+    grid.style.height = ''; grid.style.translate = ''; grid.classList.remove('knocked'); fx.remove(); combo.remove(); mate.remove(); B = [];
+  };
+  btn.addEventListener('click', (e) => { R.cx = e.clientX || R.cx; R.cy = e.clientY || R.cy; if (state === 'live') tidy(); else if (state === 'idle') start(); });
+  whenVisible(grid, (v) => { shown = v; if (v && state !== 'idle') kick(); });
 })();
 
 /* Custom cursor: a dot and a ring. The ring wears the tool for whatever you're over. */
@@ -1262,7 +1472,7 @@ const scene = photoP.then((img) => {
     const hide = t.closest('#ed, .ed-stage .split');
     const link = !hide && t.closest('a, button, summary, [role=slider], [role=tab], input, label');
     const pad = t.closest('.card .pad'), card = t.closest('.card'), sec = t.closest('[data-cur]');
-    const name = hide || link ? '' : pad ? pad.closest('.card').dataset.fx : card ? 'grab' : t.closest('#everything .grid.knocked') ? 'grab' : sec?.dataset.cur || '';
+    const name = hide || link ? '' : pad ? pad.closest('.card').dataset.fx : card ? 'grab' : sec?.dataset.cur || '';
     cur.classList.toggle('hide', !!hide); cur.classList.toggle('link', !!link); cur.classList.toggle('icon', !!name);
     if (name !== icon) { icon = name; svg.innerHTML = I[name] || ''; }
   });
