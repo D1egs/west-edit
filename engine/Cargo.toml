@@ -14,4 +14,4 @@ codegen-units = 1
 panic = "abort"
 
 [dependencies]
-gif = { version = "0.13", default-features = false, features = ["std", "color_quant"] }
+gif = { version = "0.14", default-features = false, features = ["std", "color_quant"] }
